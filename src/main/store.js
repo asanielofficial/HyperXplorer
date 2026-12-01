@@ -5,7 +5,7 @@ const path = require('path');
 const DEFAULTS = {
   theme: 'classic', darkMode: false, colour: 'default',
   home: 'classic://home/', search: 'duckduckgo',
-  favorites: [], history: [], bounds: { width: 1100, height: 760 },
+  favorites: [], history: [], privacy: {}, bounds: { width: 1100, height: 760 },
 };
 
 class Store {

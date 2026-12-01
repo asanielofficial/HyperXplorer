@@ -19,14 +19,14 @@ li{margin:3px 0}code{overflow-wrap:anywhere}
 </style></head><body>${body}</body></html>`;
 }
 
-function home(theme, settings) {
+function home(theme, settings, { private: isPrivate = false } = {}) {
   const engine = ENGINES[settings.search] || ENGINES.duckduckgo;
   const action = engine.url.split('?')[0];
   const favs = settings.favorites.slice(0, 20)
     .filter((f) => /^https?:/i.test(f.url))
     .map((f) => `<li><a href="${esc(f.url)}">${esc(f.title || f.url)}</a></li>`).join('');
-  return shell('Home', theme, `<header><h1>HyperXplorer</h1></header><main>
-<form action="${esc(action)}" method="get"><fieldset><legend>Search with ${esc(engine.name)}</legend>
+  return shell('Home', theme, `<header><h1>${isPrivate ? 'InPrivate Browsing' : 'HyperXplorer'}</h1></header><main>
+${isPrivate ? '<fieldset><legend>InPrivate Browsing is turned on</legend><p>Pages you view in private tabs are not added to History. Cookies and temporary files are deleted when the last private tab closes. Downloads, Favorites and Links you add are kept.</p></fieldset><br>' : ''}<form action="${esc(action)}" method="get"><fieldset><legend>Search with ${esc(engine.name)}</legend>
 <input name="q" autofocus aria-label="Search"> <button>Search</button></fieldset></form>
 <h3>Favorites</h3>${favs ? `<ul>${favs}</ul>` : '<p>Press Ctrl+D on any page to add it here.</p>'}</main>`);
 }

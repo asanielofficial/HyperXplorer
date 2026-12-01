@@ -79,3 +79,21 @@ test('layout: panel, status parts, old files and presets', () => {
   assert.ok(!Layout.canDock('find', 'left') && Layout.canDock('tabs', 'right') && Layout.canDock('status', 'left'));
   for (const p of Layout.PRESETS()) assert.deepStrictEqual(Layout.normalize(p.toolbars), p.toolbars, p.name);
 });
+
+const Privacy = require('../src/shared/privacy');
+
+test('privacy: settings, sites and lists', () => {
+  assert.deepStrictEqual(Privacy.normalize(null), Privacy.DEFAULT);
+  const p = Privacy.normalize({ blockAds: false, blockPopups: 'yes', allowSites: ['Example.com', 'example.com', 'bad host', '<x>'] });
+  assert.strictEqual(p.blockAds, false);
+  assert.strictEqual(p.blockPopups, true);
+  assert.deepStrictEqual(p.allowSites, ['example.com']);
+  assert.strictEqual(Privacy.hostOf('https://www.Example.com/a?b'), 'example.com');
+  assert.strictEqual(Privacy.hostOf('classic://home/'), '');
+  assert.ok(Privacy.matches('news.example.com', ['example.com']));
+  assert.ok(!Privacy.matches('notexample.com', ['example.com']));
+  assert.ok(!Privacy.matches('', ['example.com']));
+  assert.deepStrictEqual(Privacy.toggle(['a.com'], 'b.com'), ['a.com', 'b.com']);
+  assert.deepStrictEqual(Privacy.toggle(['a.com'], 'a.com'), []);
+  assert.strictEqual(Privacy.DEFAULT.allowSites.length, 0);
+});

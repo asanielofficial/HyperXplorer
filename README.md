@@ -47,6 +47,12 @@ The Status Bar and Find Bar move too, and the Favorites/History panel resizes (d
 the title bar; the window buttons then move to the menu bar. **View > Layouts...** applies built-in layouts, saves
 your own, and exports or imports them as `.hxlayout.json` files to share between computers.
 
+**Privacy (0.3):** File > New Private Tab (Ctrl+Shift+P) and New Private Window (Ctrl+Shift+N). Private pages are
+kept out of History, and their cookies and temporary files are deleted when the last private tab closes.
+Ads, trackers and (optionally) cookie banners are blocked using filter lists, which download on first run and
+refresh every three days. The shield button turns blocking off for one site; Tools > Allow Pop-ups from This Site
+does the same for pop-ups. Tools > Internet Options > Privacy changes the lists and the site exceptions.
+
 **Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
 `examples/plum.json`) in the folder opened by Tools > Open Settings Folder, then restart.
 
@@ -55,8 +61,9 @@ again when you change colors there. The Color tint is a JavaScript port in `src/
 
 ## Limits
 
-- No extensions, password manager, sync, private window or saved-session restore.
-- No pop-up blocker beyond a limit of 40 tabs. No ad or tracker blocking.
+- No extensions, password manager, sync or saved-session restore.
+- Ad blocking uses downloaded filter lists, not uBlock Origin itself. It is not as thorough (no YouTube ad handling, for example).
+- The pop-up blocker allows a pop-up only if you clicked or pressed a key within the last two seconds.
 - Downloads have no manager; progress shows in the status bar.
 - DRM video (Netflix and similar) will not play in stock Electron.
 - Some sign-in pages, Google's among them, may refuse embedded browsers.

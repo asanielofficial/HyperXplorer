@@ -4,7 +4,7 @@
   else root.Layout = factory();
 })(this, function () {
   const BARS = { menu: 'Menu Bar', buttons: 'Standard Buttons', address: 'Address Bar', links: 'Links', tabs: 'Tab Bar', find: 'Find Bar', status: 'Status Bar' };
-  const PARTS = { status: 'Message', progress: 'Progress', zoom: 'Zoom', zone: 'Security Zone' };
+  const PARTS = { status: 'Message', progress: 'Progress', blocked: 'Blocked Count', zoom: 'Zoom', zone: 'Security Zone' };
   // Where a bar goes when a saved layout does not mention it.
   const HOME = { tabs: 'top', find: 'bottom', status: 'bottom' };
   const DOCKS = ['top', 'bottom', 'left', 'right'];
@@ -31,6 +31,8 @@
     source: { name: 'Source', command: 'viewSource' },
     addfavorite: { name: 'Add Favorite', command: 'addFavorite' },
     options: { name: 'Options', command: 'preferences' },
+    shield: { name: 'Blocking', command: 'toggleSiteBlocking' },
+    privatetab: { name: 'Private Tab', command: 'newPrivateTab' },
   };
   const SEPARATOR = '|';
 
@@ -42,8 +44,8 @@
     labels: 'selective',
     titleBar: true,
     panel: { side: 'left', width: 230 },
-    statusParts: ['status', 'progress', 'zoom', 'zone'],
-    buttons: ['back', 'forward', 'stop', 'reload', 'home', SEPARATOR, 'search', 'favorites', 'history', SEPARATOR, 'print'],
+    statusParts: ['status', 'progress', 'blocked', 'zoom', 'zone'],
+    buttons: ['back', 'forward', 'stop', 'reload', 'home', SEPARATOR, 'search', 'favorites', 'history', SEPARATOR, 'shield', 'print'],
   };
 
   const copy = (value) => JSON.parse(JSON.stringify(value));

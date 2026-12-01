@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session, protocol, dialog, clipboard, shell, screen } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, protocol, dialog, clipboard, shell, screen, net } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -6,6 +6,8 @@ const { Store } = require('./store');
 const pages = require('./pages');
 const Theme = require('../shared/theme');
 const Layout = require('../shared/layout');
+const Privacy = require('../shared/privacy');
+const { Blocking } = require('./blocking');
 const { toURL, ENGINES } = require('../shared/address');
 
 app.setName('HyperXplorer');
@@ -15,16 +17,21 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'classic', privileges: { standar
 
 const UI_FILE = path.join(__dirname, '..', 'ui', 'index.html');
 const MAX_TABS = 40;
-let win, store, themeData, themeError = '';
-const tabs = new Map(); // id -> { id, view, icon, loading, failed, hover }
-let activeId = null;
-let area = { x: 0, y: 0, width: 0, height: 0 };
-let frozen = false;
-let htmlFullscreen = false;
+const WEB = 'persist:web'; // normal tabs; 'private' has no persist: prefix, so it lives in memory only
+const PRIVATE = 'private';
+const GESTURE_MS = 2000;
+let store, blocking, themeData, themeError = '';
+const windows = new Map(); // UI webContents id -> window state { win, tabs, activeId, area, frozen, htmlFullscreen, private }
+const owners = new Map(); // tab webContents id -> window state
+let lastFocused = null;
 
-const send = (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); };
-const active = () => tabs.get(activeId);
+const live = (w) => w && !w.win.isDestroyed();
+const send = (w, channel, payload) => { if (live(w)) w.win.webContents.send(channel, payload); };
+const sendAll = (channel, payload) => { for (const w of windows.values()) send(w, channel, payload); };
+const active = (w) => w.tabs.get(w.activeId);
 const theme = () => Theme.resolve(themeData, store.data);
+const privacy = () => Privacy.normalize(store.data.privacy);
+const privateTabCount = () => [...owners.values()].reduce((n, w) => n + [...w.tabs.values()].filter((t) => t.private).length, 0);
 
 function loadThemes() {
   themeData = require('../shared/themes.json');
@@ -43,41 +50,45 @@ function tabState(t) {
   let url = wc.getURL();
   if (t.failed && url.startsWith('classic://error')) url = t.failed;
   const history = wc.navigationHistory;
+  const host = Privacy.hostOf(url);
   return {
     id: t.id, url: url === 'classic://home/' || url === 'about:blank' ? '' : url,
     title: wc.getTitle() || 'Blank Page', icon: t.icon, loading: t.loading,
     canGoBack: history.canGoBack(), canGoForward: history.canGoForward(), zoom: Math.round(wc.getZoomFactor() * 100),
+    private: t.private, blocked: t.blocked, site: host,
+    siteBlockingOff: Privacy.matches(host, privacy().allowSites), sitePopupsAllowed: Privacy.matches(host, privacy().popupSites),
   };
 }
 
-function update() {
-  if (!win || win.isDestroyed()) return;
-  const list = [...tabs.values()].filter((t) => !t.view.webContents.isDestroyed()).map(tabState);
-  send('tabs', { tabs: list, activeId });
-  const t = list.find((x) => x.id === activeId);
-  if (t) win.setTitle(`${t.title} - HyperXplorer`);
+function update(w) {
+  if (!live(w)) return;
+  const list = [...w.tabs.values()].filter((t) => !t.view.webContents.isDestroyed()).map(tabState);
+  send(w, 'tabs', { tabs: list, activeId: w.activeId, private: w.private });
+  const t = list.find((x) => x.id === w.activeId);
+  if (t) w.win.setTitle(`${t.title} - HyperXplorer${t.private ? ' [InPrivate]' : ''}`);
 }
 
-function layout() {
-  for (const t of tabs.values()) {
-    const show = t.id === activeId && !frozen;
+function layout(w) {
+  if (!live(w)) return;
+  for (const t of w.tabs.values()) {
+    const show = t.id === w.activeId && !w.frozen;
     t.view.setVisible(show);
     if (!show) continue;
-    if (htmlFullscreen) {
-      const [width, height] = win.getContentSize();
+    if (w.htmlFullscreen) {
+      const [width, height] = w.win.getContentSize();
       t.view.setBounds({ x: 0, y: 0, width, height });
-    } else t.view.setBounds(area);
+    } else t.view.setBounds(w.area);
   }
 }
 
-function record(url, title) {
-  if (!/^(https?|file):/i.test(url)) return;
+function record(t, url, title) {
+  if (t.private || !/^(https?|file):/i.test(url)) return;
   const history = store.data.history.filter((h) => h.url !== url);
   history.unshift({ url, title: title || url, time: Date.now() });
   store.set({ history: history.slice(0, 1000) });
 }
 
-async function fetchIcon(t, urls) {
+async function fetchIcon(w, t, urls) {
   const url = urls.find((u) => /^(https?:|data:image\/)/i.test(u));
   if (!url) return;
   try {
@@ -88,107 +99,130 @@ async function fetchIcon(t, urls) {
       const body = Buffer.from(await res.arrayBuffer());
       if (res.ok && type.startsWith('image/') && body.length < 150000) t.icon = `data:${type};base64,${body.toString('base64')}`;
     }
-    update();
+    update(w);
   } catch { /* a missing icon is not worth reporting */ }
 }
 
 // Pages may only be sent to web addresses and our own pages.
 const webMayOpen = (url) => /^(https?|blob|data|about):/i.test(url) || /^classic:\/\/(home|error)/.test(url);
+const GESTURES = new Set(['mouseDown', 'mouseUp', 'keyDown', 'rawKeyDown', 'char', 'touchStart', 'touchEnd']);
 
-function wire(t) {
+function wire(w, t) {
   const wc = t.view.webContents;
-  wc.on('did-start-loading', () => { t.loading = true; update(); });
-  wc.on('did-stop-loading', () => { t.loading = false; update(); });
+  const up = () => update(w);
+  wc.on('did-start-loading', () => { t.loading = true; up(); });
+  wc.on('did-stop-loading', () => { t.loading = false; up(); });
   wc.on('did-start-navigation', (d) => {
     if (!d.isMainFrame || d.isSameDocument) return;
     t.icon = '';
+    t.blocked = 0;
     if (!d.url.startsWith('classic://error')) t.failed = '';
   });
-  wc.on('did-navigate', () => update());
-  wc.on('did-navigate-in-page', (_e, url, main) => { if (main) { record(url, wc.getTitle()); update(); } });
-  wc.on('did-finish-load', () => { if (!t.failed) record(wc.getURL(), wc.getTitle()); update(); });
-  wc.on('page-title-updated', () => update());
-  wc.on('page-favicon-updated', (_e, urls) => fetchIcon(t, urls));
+  wc.on('did-navigate', up);
+  wc.on('did-navigate-in-page', (_e, url, main) => { if (main) { record(t, url, wc.getTitle()); up(); } });
+  wc.on('did-finish-load', () => { if (!t.failed) record(t, wc.getURL(), wc.getTitle()); up(); });
+  wc.on('page-title-updated', up);
+  wc.on('page-favicon-updated', (_e, urls) => fetchIcon(w, t, urls));
   wc.on('did-fail-load', (_e, code, reason, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || url.startsWith('classic:')) return; // -3: stopped or replaced
     t.failed = url;
     wc.loadURL(`classic://error/?url=${encodeURIComponent(url)}&reason=${encodeURIComponent(reason || code)}`).catch(() => {});
   });
-  wc.on('render-process-gone', (_e, d) => send('status', `This tab stopped working (${d.reason}). Press Refresh.`));
-  wc.on('update-target-url', (_e, url) => send('hover', url));
-  wc.on('found-in-page', (_e, r) => send('found', { current: r.activeMatchOrdinal, total: r.matches }));
-  wc.on('enter-html-full-screen', () => { htmlFullscreen = true; layout(); });
-  wc.on('leave-html-full-screen', () => { htmlFullscreen = false; layout(); });
-  wc.on('focus', () => send('page-focus'));
-  wc.on('before-input-event', onKey);
+  wc.on('render-process-gone', (_e, d) => send(w, 'status', `This tab stopped working (${d.reason}). Press Refresh.`));
+  wc.on('update-target-url', (_e, url) => send(w, 'hover', url));
+  wc.on('found-in-page', (_e, r) => send(w, 'found', { current: r.activeMatchOrdinal, total: r.matches }));
+  wc.on('enter-html-full-screen', () => { w.htmlFullscreen = true; layout(w); });
+  wc.on('leave-html-full-screen', () => { w.htmlFullscreen = false; layout(w); });
+  wc.on('focus', () => send(w, 'page-focus'));
+  wc.on('before-input-event', (e, input) => { if (input.type === 'keyDown') t.gesture = Date.now(); onKey(w, e, input); });
+  wc.on('input-event', (_e, ev) => { if (GESTURES.has(ev.type)) t.gesture = Date.now(); });
   wc.on('context-menu', (_e, p) => {
-    if (t.id !== activeId) return;
-    send('context-menu', {
-      x: p.x + area.x, y: p.y + area.y, link: p.linkURL, image: p.mediaType === 'image' ? p.srcURL : '',
+    if (t.id !== w.activeId) return;
+    send(w, 'context-menu', {
+      x: p.x + w.area.x, y: p.y + w.area.y, link: p.linkURL, image: p.mediaType === 'image' ? p.srcURL : '',
       selection: p.selectionText, editable: p.isEditable,
     });
   });
   wc.on('will-navigate', (e) => {
     if (webMayOpen(e.url) || (e.url.startsWith('file:') && wc.getURL().startsWith('file:'))) return;
     e.preventDefault();
-    send('status', 'Blocked a link this browser does not open: ' + e.url.slice(0, 80));
+    send(w, 'status', 'Blocked a link this browser does not open: ' + e.url.slice(0, 80));
   });
-  wc.on('destroyed', () => removeTab(t.id));
+  wc.on('destroyed', () => removeTab(w, t.id));
   // window.open and target=_blank become tabs, keeping window.opener for sign-in pop-ups.
+  // Pop-ups the person did not ask for (no click or key press just before) are blocked.
   wc.setWindowOpenHandler((details) => {
-    if (tabs.size >= MAX_TABS || !webMayOpen(details.url)) return { action: 'deny' };
+    if (w.tabs.size >= MAX_TABS || !webMayOpen(details.url)) return { action: 'deny' };
+    const p = privacy();
+    const host = Privacy.hostOf(wc.getURL());
+    if (p.blockPopups && Date.now() - (t.gesture || 0) > GESTURE_MS && !Privacy.matches(host, p.popupSites)) {
+      const target = Privacy.hostOf(details.url) || details.url.slice(0, 60);
+      t.popups = (t.popups || 0) + 1;
+      send(w, 'status', `Pop-up blocked (${target}). Tools > Pop-ups can allow it for this site.`);
+      return { action: 'deny' };
+    }
     return {
       action: 'allow',
-      createWindow: (options) => createTab({ options, background: details.disposition === 'background-tab' }).view.webContents,
+      createWindow: (options) => createTab(w, { options, background: details.disposition === 'background-tab', private: t.private }).view.webContents,
     };
   });
 }
 
-function createTab({ url, options, background } = {}) {
+function createTab(w, { url, options, background, private: priv } = {}) {
+  const isPrivate = !!(priv || w.private);
   const view = new WebContentsView(options?.webContents ? { webContents: options.webContents } : {
-    webPreferences: { partition: 'persist:web', sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { partition: isPrivate ? PRIVATE : WEB, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   view.setBackgroundColor('#ffffff');
-  const t = { id: view.webContents.id, view, icon: '', loading: false, failed: '' };
-  tabs.set(t.id, t);
-  win.contentView.addChildView(view);
-  wire(t);
-  if (!background || activeId === null) activeId = t.id;
-  layout();
+  const t = { id: view.webContents.id, view, icon: '', loading: false, failed: '', private: isPrivate, blocked: 0, popups: 0, gesture: 0 };
+  w.tabs.set(t.id, t);
+  owners.set(t.id, w);
+  w.win.contentView.addChildView(view);
+  wire(w, t);
+  if (!background || w.activeId === null) w.activeId = t.id;
+  layout(w);
   if (url) view.webContents.loadURL(url).catch(() => {});
-  update();
+  update(w);
   return t;
 }
 
-function removeTab(id) {
-  const t = tabs.get(id);
+function removeTab(w, id) {
+  const t = w.tabs.get(id);
   if (!t) return;
-  const order = [...tabs.keys()];
-  const index = order.indexOf(id);
-  tabs.delete(id);
-  if (!win || win.isDestroyed()) return;
-  win.contentView.removeChildView(t.view);
+  const index = [...w.tabs.keys()].indexOf(id);
+  w.tabs.delete(id);
+  owners.delete(id);
+  if (t.private && privateTabCount() === 0) forgetPrivate();
+  if (!live(w)) return;
+  w.win.contentView.removeChildView(t.view);
   if (!t.view.webContents.isDestroyed()) t.view.webContents.close();
-  if (!tabs.size) return win.close();
-  if (activeId === id) {
-    const rest = [...tabs.keys()];
-    activeId = rest[Math.min(index, rest.length - 1)];
-    htmlFullscreen = false;
-    layout();
+  if (!w.tabs.size) return w.win.close();
+  if (w.activeId === id) {
+    const rest = [...w.tabs.keys()];
+    w.activeId = rest[Math.min(index, rest.length - 1)];
+    w.htmlFullscreen = false;
+    layout(w);
   }
-  update();
+  update(w);
 }
 
-function selectTab(id) {
-  if (!tabs.has(id)) return;
-  active()?.view.webContents.stopFindInPage('clearSelection');
-  activeId = id;
-  layout();
-  update();
+// When the last private tab closes, everything it stored goes with it.
+function forgetPrivate() {
+  const ses = session.fromPartition(PRIVATE);
+  ses.clearStorageData().catch(() => {});
+  ses.clearCache().catch(() => {});
 }
 
-function goBack() {
-  const t = active();
+function selectTab(w, id) {
+  if (!w.tabs.has(id)) return;
+  active(w)?.view.webContents.stopFindInPage('clearSelection');
+  w.activeId = id;
+  layout(w);
+  update(w);
+}
+
+function goBack(w) {
+  const t = active(w);
   if (!t) return;
   const h = t.view.webContents.navigationHistory;
   const i = h.getActiveIndex();
@@ -199,89 +233,101 @@ function goBack() {
 
 // ---- commands from the UI ---------------------------------------------------
 
+const wcOf = (w) => active(w)?.view.webContents;
+
 const actions = {
   back: goBack,
-  forward: () => active()?.view.webContents.navigationHistory.goForward(),
-  reload: () => {
-    const t = active();
+  forward: (w) => wcOf(w)?.navigationHistory.goForward(),
+  reload: (w) => {
+    const t = active(w);
     if (!t) return;
     if (t.failed) t.view.webContents.loadURL(t.failed).catch(() => {});
     else t.view.webContents.reload();
   },
-  hardReload: () => active()?.view.webContents.reloadIgnoringCache(),
-  stop: () => active()?.view.webContents.stop(),
-  home: () => active()?.view.webContents.loadURL(store.data.home).catch(() => {}),
-  navigate: (text) => {
+  hardReload: (w) => wcOf(w)?.reloadIgnoringCache(),
+  stop: (w) => wcOf(w)?.stop(),
+  home: (w) => wcOf(w)?.loadURL(store.data.home).catch(() => {}),
+  navigate: (w, text) => {
     const url = toURL(text, store.data.search);
-    if (!url || !active()) return;
-    active().view.webContents.loadURL(url).catch(() => {});
-    active().view.webContents.focus();
+    if (!url || !active(w)) return;
+    active(w).view.webContents.loadURL(url).catch(() => {});
+    active(w).view.webContents.focus();
   },
-  newTab: (url) => {
-    if (tabs.size >= MAX_TABS) return;
-    createTab({ url: url && webMayOpen(url) ? url : store.data.home });
-    if (!url) send('command', 'focusAddress');
+  newTab: (w, url) => {
+    if (w.tabs.size >= MAX_TABS) return;
+    createTab(w, { url: url && webMayOpen(url) ? url : store.data.home, private: !!url && !!active(w)?.private });
+    if (!url) send(w, 'command', 'focusAddress');
   },
-  closeTab: (id) => removeTab(id ?? activeId),
+  newPrivateTab: (w) => {
+    if (w.tabs.size >= MAX_TABS) return;
+    createTab(w, { url: store.data.home, private: true });
+    send(w, 'command', 'focusAddress');
+  },
+  newPrivateWindow: () => { createWindow({ private: true }); },
+  closeTab: (w, id) => removeTab(w, id ?? w.activeId),
   selectTab,
-  zoom: (step) => {
-    const wc = active()?.view.webContents;
+  zoom: (w, step) => {
+    const wc = wcOf(w);
     if (!wc) return;
     wc.setZoomFactor(step === 0 ? 1 : Math.min(3, Math.max(0.5, wc.getZoomFactor() + step * 0.1)));
-    update();
+    update(w);
   },
-  find: ({ text, forward = true, next = false }) => {
-    const wc = active()?.view.webContents;
+  find: (w, { text, forward = true, next = false }) => {
+    const wc = wcOf(w);
     if (!wc) return;
     if (text) wc.findInPage(text, { forward, findNext: !next });
     else wc.stopFindInPage('clearSelection');
   },
-  edit: (what) => {
-    const wc = active()?.view.webContents;
-    if (['cut', 'copy', 'paste', 'selectAll', 'undo', 'redo'].includes(what)) wc?.[what]();
+  edit: (w, what) => {
+    if (['cut', 'copy', 'paste', 'selectAll', 'undo', 'redo'].includes(what)) wcOf(w)?.[what]();
   },
-  print: () => active()?.view.webContents.print(),
-  savePage: async () => {
-    const wc = active()?.view.webContents;
+  print: (w) => wcOf(w)?.print(),
+  savePage: async (w) => {
+    const wc = wcOf(w);
     if (!wc) return;
     const name = (wc.getTitle() || 'page').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80);
-    const r = await dialog.showSaveDialog(win, { defaultPath: name + '.html' });
-    if (!r.canceled) await wc.savePage(r.filePath, 'HTMLComplete').catch((e) => send('status', e.message));
+    const r = await dialog.showSaveDialog(w.win, { defaultPath: name + '.html' });
+    if (!r.canceled) await wc.savePage(r.filePath, 'HTMLComplete').catch((e) => send(w, 'status', e.message));
   },
-  openFile: async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'] });
-    if (!r.canceled) active()?.view.webContents.loadURL(pathToFileURL(r.filePaths[0]).href).catch(() => {});
+  openFile: async (w) => {
+    const r = await dialog.showOpenDialog(w.win, { properties: ['openFile'] });
+    if (!r.canceled) wcOf(w)?.loadURL(pathToFileURL(r.filePaths[0]).href).catch(() => {});
   },
-  viewSource: () => {
-    const url = active()?.view.webContents.getURL();
-    if (url && /^(https?|file):/i.test(url)) createTab({ url: 'view-source:' + url });
+  viewSource: (w) => {
+    const t = active(w);
+    const url = t?.view.webContents.getURL();
+    if (url && /^(https?|file):/i.test(url)) createTab(w, { url: 'view-source:' + url, private: t.private });
   },
-  devTools: () => active()?.view.webContents.toggleDevTools(),
-  copyText: (text) => clipboard.writeText(String(text)),
-  clearData: async () => {
-    const r = await dialog.showMessageBox(win, {
+  devTools: (w) => wcOf(w)?.toggleDevTools(),
+  copyText: (_w, text) => clipboard.writeText(String(text)),
+  clearData: async (w) => {
+    const r = await dialog.showMessageBox(w.win, {
       type: 'question', buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1,
       message: 'Delete history, cookies and temporary files?', detail: 'Favorites are kept.',
     });
     if (r.response !== 0) return;
-    const ses = session.fromPartition('persist:web');
+    const ses = session.fromPartition(WEB);
     await ses.clearStorageData();
     await ses.clearCache();
     store.set({ history: [] });
-    send('settings', publicSettings());
-    send('status', 'History and temporary files deleted.');
+    sendAll('settings', publicSettings());
+    send(w, 'status', 'History and temporary files deleted.');
   },
-  exportLayout: async ({ name, toolbars }) => {
+  // One site's switches, from the shield button and the Tools menu.
+  toggleSiteBlocking: (w) => toggleSite(w, 'allowSites', 'Blocking'),
+  toggleSitePopups: (w) => toggleSite(w, 'popupSites', 'Pop-ups'),
+  updateFilters: () => blocking.rebuild(true),
+  exportLayout: async (w, { name, toolbars }) => {
     const safe = String(name || 'layout').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60);
-    const r = await dialog.showSaveDialog(win, { defaultPath: safe + '.hxlayout.json', filters: [{ name: 'HyperXplorer layout', extensions: ['json'] }] });
+    const r = await dialog.showSaveDialog(w.win, { defaultPath: safe + '.hxlayout.json', filters: [{ name: 'HyperXplorer layout', extensions: ['json'] }] });
     if (r.canceled) return '';
     try {
       fs.writeFileSync(r.filePath, JSON.stringify({ hyperxplorer: 'layout', version: 1, name: String(name), toolbars: Layout.normalize(toolbars) }, null, 2));
       return r.filePath;
     } catch (e) { return { error: e.message }; }
   },
-  importLayout: async () => {
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'HyperXplorer layout', extensions: ['json'] }] });
+  importLayout: async (w) => {
+    const r = await dialog.showOpenDialog(w.win, { properties: ['openFile'], filters: [{ name: 'HyperXplorer layout', extensions: ['json'] }] });
     if (r.canceled) return null;
     try {
       if (fs.statSync(r.filePaths[0]).size > 200000) throw new Error('That file is too large to be a layout.');
@@ -291,23 +337,28 @@ const actions = {
     } catch (e) { return { error: e.message }; }
   },
   openProfile: () => shell.openPath(app.getPath('userData')),
-  focusPage: () => active()?.view.webContents.focus(),
-  focusUI: () => win.webContents.focus(),
-  refreshUI: () => update(),
-  minimize: () => win.minimize(),
-  maximize: () => (win.isMaximized() ? win.unmaximize() : win.maximize()),
-  fullscreen: () => win.setFullScreen(!win.isFullScreen()),
-  close: () => win.close(),
+  focusPage: (w) => wcOf(w)?.focus(),
+  focusUI: (w) => w.win.webContents.focus(),
+  refreshUI: (w) => update(w),
+  minimize: (w) => w.win.minimize(),
+  maximize: (w) => (w.win.isMaximized() ? w.win.unmaximize() : w.win.maximize()),
+  fullscreen: (w) => w.win.setFullScreen(!w.win.isFullScreen()),
+  close: (w) => w.win.close(),
 };
 
-function publicSettings() {
-  const d = store.data;
-  return {
-    theme: d.theme, darkMode: d.darkMode, colour: d.colour, home: d.home, search: d.search,
-    favorites: d.favorites, history: d.history.slice(0, 200),
-    toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
-    presets: cleanPresets(d.presets),
-  };
+function toggleSite(w, key, label) {
+  const t = active(w);
+  const host = Privacy.hostOf(t?.view.webContents.getURL() || '');
+  if (!host) return send(w, 'status', `${label} can be switched for web sites only.`);
+  const p = privacy();
+  // A site is listed by its exact host; clear any parent-domain entry that would still match.
+  const listed = Privacy.matches(host, p[key]);
+  const next = listed ? p[key].filter((h) => !(host === h || host.endsWith('.' + h))) : [...p[key], host];
+  store.set({ privacy: { ...p, [key]: next } });
+  sendAll('settings', publicSettings());
+  if (key === 'allowSites') for (const tab of w.tabs.values()) if (Privacy.hostOf(tab.view.webContents.getURL()) === host) tab.view.webContents.reload();
+  send(w, 'status', `${label} ${listed ? 'is on again for' : 'is off for'} ${host}.`);
+  update(w);
 }
 
 const cleanPresets = (list) => (Array.isArray(list) ? list : [])
@@ -317,7 +368,17 @@ const cleanPresets = (list) => (Array.isArray(list) ? list : [])
 const cleanLinks = (list) => list.filter((f) => f && typeof f.url === 'string')
   .map((f) => ({ url: f.url, title: String(f.title || f.url) })).slice(0, 500);
 
-function saveSettings(patch) {
+function publicSettings() {
+  const d = store.data;
+  return {
+    theme: d.theme, darkMode: d.darkMode, colour: d.colour, home: d.home, search: d.search,
+    favorites: d.favorites, history: d.history.slice(0, 200),
+    toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
+    presets: cleanPresets(d.presets), privacy: privacy(), filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
+  };
+}
+
+function saveSettings(_w, patch) {
   const clean = {};
   if (typeof patch.theme === 'string') clean.theme = patch.theme;
   if (typeof patch.darkMode === 'boolean') clean.darkMode = patch.darkMode;
@@ -328,22 +389,31 @@ function saveSettings(patch) {
   if (Array.isArray(patch.links)) clean.links = cleanLinks(patch.links);
   if (Array.isArray(patch.presets)) clean.presets = cleanPresets(patch.presets);
   if (patch.toolbars) clean.toolbars = Layout.normalize(patch.toolbars);
+  let lists = false;
+  if (patch.privacy) {
+    clean.privacy = Privacy.normalize(patch.privacy);
+    const before = privacy();
+    lists = ['blockAds', 'blockTrackers', 'blockAnnoyances'].some((k) => before[k] !== clean.privacy[k]);
+  }
   store.set(clean);
   // Redraw built-in pages when something they show has changed.
-  if (Object.keys(clean).some((k) => k !== 'toolbars' && k !== 'links' && k !== 'presets')) {
-    for (const t of tabs.values()) if (t.view.webContents.getURL().startsWith('classic:')) t.view.webContents.reload();
+  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy'].includes(k))) {
+    for (const w of windows.values()) for (const t of w.tabs.values()) if (t.view.webContents.getURL().startsWith('classic:')) t.view.webContents.reload();
   }
-  send('settings', publicSettings());
+  sendAll('settings', publicSettings());
+  if (lists) blocking.rebuild();
 }
 
 // Shortcuts work whether the page or the toolbar has focus.
-function onKey(event, input) {
+function onKey(w, event, input) {
   if (input.type !== 'keyDown') return;
   const mod = input.control || input.meta;
   const key = input.key.toLowerCase();
   let command = null;
   if (mod && input.shift && key === 'delete') command = 'clearData';
   else if (mod && input.shift && key === 'i') command = 'devTools';
+  else if (mod && input.shift && key === 'p') command = 'newPrivateTab';
+  else if (mod && input.shift && key === 'n') command = 'newPrivateWindow';
   else if (mod && input.shift && key === 'tab') command = 'prevTab';
   else if (mod && key === 'tab') command = 'nextTab';
   else if (mod) {
@@ -356,16 +426,16 @@ function onKey(event, input) {
   else command = { f5: 'reload', f6: 'focusAddress', f11: 'fullscreen', f12: 'devTools' }[key];
   if (!command) return;
   event.preventDefault();
-  send('command', command);
+  send(w, 'command', command);
 }
 
-function setupWebSession() {
-  const ses = session.fromPartition('persist:web');
+function setupSession(ses) {
   // Look like ordinary Chrome so sites do not turn the browser away.
   ses.setUserAgent(ses.getUserAgent().replace(/ (Electron|HyperXplorer)\/\S+/gi, ''));
   ses.protocol.handle('classic', (request) => {
     const u = new URL(request.url);
-    const html = u.host === 'home' ? pages.home(theme(), store.data)
+    const isPrivate = ses === session.fromPartition(PRIVATE);
+    const html = u.host === 'home' ? pages.home(theme(), store.data, { private: isPrivate })
       : u.host === 'error' ? pages.error(theme(), u.searchParams.get('url') || '', u.searchParams.get('reason') || '')
         : null;
     return html === null ? new Response('Not found', { status: 404 })
@@ -376,58 +446,74 @@ function setupWebSession() {
   const granted = new Set(); // forgotten when the browser closes
   const origin = (u) => { try { return new URL(u).origin; } catch { return ''; } };
   ses.setPermissionCheckHandler((_wc, permission, from) => harmless.includes(permission) || granted.has(`${origin(from)} ${permission}`));
-  ses.setPermissionRequestHandler(async (_wc, permission, callback, details) => {
+  ses.setPermissionRequestHandler(async (wc, permission, callback, details) => {
     if (harmless.includes(permission)) return callback(true);
     const from = origin(details.requestingUrl);
-    if (!askable[permission] || !from) return callback(false);
-    const r = await dialog.showMessageBox(win, {
+    const w = owners.get(wc.id) || lastFocused;
+    if (!askable[permission] || !from || !live(w)) return callback(false);
+    const r = await dialog.showMessageBox(w.win, {
       type: 'question', buttons: ['Allow', 'Block'], defaultId: 1, cancelId: 1, message: `Allow ${from} to ${askable[permission]}?`,
     });
     if (r.response === 0) granted.add(`${from} ${permission}`);
     callback(r.response === 0);
   });
-  ses.on('will-download', (_e, item) => {
+  ses.on('will-download', (_e, item, wc) => {
+    const w = owners.get(wc?.id) || lastFocused;
     const name = item.getFilename();
-    send('status', `Downloading ${name}...`);
+    send(w, 'status', `Downloading ${name}...`);
     item.on('updated', () => {
       const total = item.getTotalBytes();
-      if (total) send('status', `Downloading ${name}: ${Math.floor((item.getReceivedBytes() / total) * 100)}%`);
+      if (total) send(w, 'status', `Downloading ${name}: ${Math.floor((item.getReceivedBytes() / total) * 100)}%`);
     });
-    item.once('done', (_ev, state) => send('status', state === 'completed' ? `Downloaded ${name}` : `Download ${state}: ${name}`));
+    item.once('done', (_ev, state) => send(w, 'status', state === 'completed' ? `Downloaded ${name}` : `Download ${state}: ${name}`));
   });
+  blocking.attach(ses);
 }
 
-function createWindow() {
+function createWindow({ private: isPrivate = false } = {}) {
   const b = store.data.bounds;
-  const onScreen = b.x !== undefined && screen.getAllDisplays().some(({ workArea: a }) =>
+  const onScreen = !isPrivate && b.x !== undefined && screen.getAllDisplays().some(({ workArea: a }) =>
     b.x < a.x + a.width && b.x + b.width > a.x && b.y < a.y + a.height && b.y + 40 > a.y && b.y >= a.y - 10);
-  win = new BrowserWindow({
-    width: b.width, height: b.height, ...(onScreen ? { x: b.x, y: b.y } : {}),
-    minWidth: 640, minHeight: 420, frame: false, show: false, title: 'HyperXplorer',
+  const offset = isPrivate ? { x: (lastFocused?.win.getBounds().x ?? 60) + 30, y: (lastFocused?.win.getBounds().y ?? 60) + 30 } : {};
+  const win = new BrowserWindow({
+    width: b.width, height: b.height, ...(onScreen ? { x: b.x, y: b.y } : offset),
+    minWidth: 640, minHeight: 420, frame: false, show: false, title: isPrivate ? 'HyperXplorer [InPrivate]' : 'HyperXplorer',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
+  const w = { win, tabs: new Map(), activeId: null, area: { x: 0, y: 0, width: 0, height: 0 }, frozen: false, htmlFullscreen: false, private: isPrivate };
+  windows.set(win.webContents.id, w);
+  lastFocused = w;
   win.setMenu(null);
   const ui = win.webContents;
   ui.on('will-navigate', (e) => e.preventDefault());
   ui.setWindowOpenHandler(() => ({ action: 'deny' }));
-  ui.on('before-input-event', onKey);
+  ui.on('before-input-event', (e, input) => onKey(w, e, input));
   win.once('ready-to-show', () => win.show());
-  for (const ev of ['maximize', 'unmaximize']) win.on(ev, () => send('maximized', win.isMaximized()));
-  win.on('focus', () => send('window-focus', true));
-  win.on('blur', () => send('window-focus', false));
-  win.on('resize', () => { if (htmlFullscreen) layout(); });
+  for (const ev of ['maximize', 'unmaximize']) win.on(ev, () => send(w, 'maximized', win.isMaximized()));
+  win.on('focus', () => { lastFocused = w; send(w, 'window-focus', true); });
+  win.on('blur', () => send(w, 'window-focus', false));
+  win.on('resize', () => { if (w.htmlFullscreen) layout(w); });
   win.on('close', () => {
-    if (!win.isMaximized() && !win.isFullScreen()) store.set({ bounds: win.getBounds() });
+    if (!isPrivate && !win.isMaximized() && !win.isFullScreen()) store.set({ bounds: win.getBounds() });
     store.flush();
   });
-  win.on('closed', () => { win = null; tabs.clear(); activeId = null; });
+  win.on('closed', () => {
+    windows.delete(ui.id);
+    for (const id of [...w.tabs.keys()]) owners.delete(id);
+    w.tabs.clear();
+    w.activeId = null;
+    if (lastFocused === w) lastFocused = [...windows.values()].pop() || null;
+    if (isPrivate && privateTabCount() === 0) forgetPrivate();
+  });
   win.loadFile(UI_FILE);
+  return w;
 }
 
 function handle(channel, fn) {
   ipcMain.handle(channel, (e, ...args) => {
-    if (!win || e.sender !== win.webContents) throw new Error('Not allowed');
-    return fn(...args);
+    const w = windows.get(e.sender.id);
+    if (!w || !live(w)) throw new Error('Not allowed');
+    return fn(w, ...args);
   });
 }
 
@@ -436,42 +522,62 @@ const startURL = (argv) => argv.slice(1).find((a) => /^(https?|file):\/\//i.test
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_e, argv) => {
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.focus();
-    if (startURL(argv)) actions.newTab(startURL(argv));
+    const w = [...windows.values()].find((x) => !x.private && live(x)) || lastFocused;
+    if (!live(w)) return;
+    if (w.win.isMinimized()) w.win.restore();
+    w.win.focus();
+    if (startURL(argv)) actions.newTab(w, startURL(argv));
   });
 
-  handle('init', () => {
-    if (!tabs.size) createTab({ url: startURL(process.argv) || store.data.home });
-    else update();
-    return { settings: publicSettings(), themeData, themeError, engines: ENGINES, platform: process.platform, maximized: win.isMaximized(),
-      versions: { app: app.getVersion(), chromium: process.versions.chrome } };
+  handle('init', (w) => {
+    if (!w.tabs.size) createTab(w, { url: (!w.private && startURL(process.argv)) || store.data.home });
+    else update(w);
+    return { settings: publicSettings(), themeData, themeError, engines: ENGINES, platform: process.platform, maximized: w.win.isMaximized(),
+      private: w.private, versions: { app: app.getVersion(), chromium: process.versions.chrome } };
   });
-  handle('act', (name, arg) => (Object.hasOwn(actions, name) ? actions[name](arg) : undefined));
+  handle('act', (w, name, arg) => (Object.hasOwn(actions, name) ? actions[name](w, arg) : undefined));
   handle('save', saveSettings);
-  handle('area', (r) => {
-    area = { x: Math.round(r.x), y: Math.round(r.y), width: Math.max(0, Math.round(r.width)), height: Math.max(0, Math.round(r.height)) };
-    layout();
+  handle('area', (w, r) => {
+    w.area = { x: Math.round(r.x), y: Math.round(r.y), width: Math.max(0, Math.round(r.width)), height: Math.max(0, Math.round(r.height)) };
+    layout(w);
   });
   // Pages are drawn above the UI, so menus and dialogs swap the page for a picture of it.
-  handle('snapshot', async () => {
-    const t = active();
+  handle('snapshot', async (w) => {
+    const t = active(w);
     if (!t) return '';
     try {
       const image = await t.view.webContents.capturePage();
       return image.isEmpty() ? '' : image.toDataURL();
     } catch { return ''; }
   });
-  handle('freeze', (on) => { frozen = !!on; layout(); });
+  handle('freeze', (w, on) => { w.frozen = !!on; layout(w); });
   handle('history', () => store.data.history.slice(0, 200));
 
   app.whenReady().then(() => {
     store = new Store(app.getPath('userData'));
     loadThemes();
-    setupWebSession();
+    blocking = new Blocking({
+      dir: app.getPath('userData'),
+      privacy,
+      fetchText: async (url) => {
+        const res = await net.fetch(url, { signal: AbortSignal.timeout(30000) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      },
+      onStatus: () => sendAll('settings', publicSettings()),
+      onBlocked: (id) => {
+        const w = owners.get(id);
+        const t = w?.tabs.get(id);
+        if (!t) return;
+        t.blocked++;
+        clearTimeout(w.blockTimer);
+        w.blockTimer = setTimeout(() => update(w), 250);
+      },
+    });
+    for (const name of [WEB, PRIVATE]) setupSession(session.fromPartition(name));
     createWindow();
-    app.on('activate', () => { if (!win) createWindow(); });
+    setTimeout(() => blocking.rebuild(), 1500);
+    app.on('activate', () => { if (!windows.size) createWindow(); });
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => store?.flush());

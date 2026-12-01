@@ -70,6 +70,13 @@ const Toolbars = (() => {
     set('forward', 'disabled', !t?.canGoForward);
     set('stop', 'disabled', !t?.loading);
     for (const mode of ['favorites', 'history']) $('tool-' + mode)?.classList.toggle('on', explorerMode === mode);
+    const shield = $('tool-shield');
+    if (shield) {
+      const off = !t?.site || t.siteBlockingOff;
+      shield.classList.toggle('shield-off', off);
+      shield.disabled = !t?.site;
+      shield.title = !t?.site ? 'Blocking works on web sites' : t.siteBlockingOff ? `Blocking is off for ${t.site}. Click to turn it on.` : `Blocking is on for ${t.site}. Click to turn it off.`;
+    }
   }
 
   // ---- Links bar ----

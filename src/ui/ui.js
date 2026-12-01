@@ -6,7 +6,7 @@ const el = (tag, props = {}, ...children) => {
   return node;
 };
 
-let settings, themeData, engines, versions;
+let settings, themeData, engines, versions, privateWindow = false;
 let state = { tabs: [], activeId: null };
 let explorerMode = '';
 let hoverURL = '';
@@ -145,11 +145,12 @@ function toggleExplorer(mode) {
 
 async function preferences(page = 'themes') {
   if (!(await openOverlay('dialog'))) return;
-  const draft = { theme: settings.theme, darkMode: settings.darkMode, colour: settings.colour, home: settings.home, search: settings.search };
+  const draft = { theme: settings.theme, darkMode: settings.darkMode, colour: settings.colour, home: settings.home, search: settings.search,
+    privacy: JSON.parse(JSON.stringify(settings.privacy)) };
 
   const draw = () => {
     const tabs = el('div', { className: 'tabs' });
-    for (const [id, name] of [['general', 'General'], ['themes', 'Themes']]) {
+    for (const [id, name] of [['general', 'General'], ['privacy', 'Privacy'], ['themes', 'Themes']]) {
       const tab = el('button', { className: 'tab' + (page === id ? ' on' : ''), textContent: name });
       tab.onclick = () => { page = id; draw(); };
       tabs.append(tab);
@@ -175,6 +176,31 @@ async function preferences(page = 'themes') {
       body.append(
         el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Home page' }), el('div', { className: 'field' }, home)),
         el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Search with' }), search));
+    } else if (page === 'privacy') {
+      const check = (label, key) => {
+        const input = el('input', { type: 'checkbox', checked: draft.privacy[key] });
+        input.onchange = () => { draft.privacy[key] = input.checked; };
+        return el('label', { className: 'check' }, input, label);
+      };
+      const f = settings.filters;
+      const text = f.state === 'loading' ? 'Filter lists: downloading...' : f.state === 'ready'
+        ? `Filter lists: ${f.rules.toLocaleString()} rules, updated ${new Date(f.updated).toLocaleDateString()}${f.error ? ' (some lists failed)' : ''}`
+        : f.state === 'error' ? 'Filter lists are not available: ' + f.error : 'Filter lists: nothing to load';
+      const status = el('div', { className: 'note', textContent: text });
+      const update = el('button', { className: 'push', type: 'button', textContent: 'Update Now', id: 'update-lists' });
+      update.onclick = () => { act('updateFilters'); status.textContent = 'Filter lists: updating... (reopen this window to see the result)'; };
+      const sites = (label, key) => {
+        const select = el('select', { size: 5, ariaLabel: label });
+        for (const host of draft.privacy[key]) select.append(el('option', { textContent: host }));
+        const remove = el('button', { className: 'push', type: 'button', textContent: 'Remove', onclick: () => {
+          if (select.selectedIndex >= 0) { draft.privacy[key].splice(select.selectedIndex, 1); draw(); }
+        } });
+        return el('div', {}, el('b', { textContent: label }), select, remove);
+      };
+      body.append(check('Block ads', 'blockAds'), check('Block trackers', 'blockTrackers'),
+        check('Block cookie banners and other annoyances (can break some sites)', 'blockAnnoyances'), check('Block pop-ups I did not ask for', 'blockPopups'),
+        status, update,
+        el('div', { className: 'sitelists' }, sites('Blocking is off for', 'allowSites'), sites('Pop-ups allowed from', 'popupSites')));
     } else {
       body.append(radios('Mode', 'mode', [[false, 'Light'], [true, 'Dark']], draft.darkMode, (v) => { draft.darkMode = v; }));
       body.append(radios('Theme', 'theme', themeData.themes.map((t) => [t.id, t.name]), draft.theme, (v) => { draft.theme = v; }));
@@ -211,6 +237,8 @@ const commands = {
   nextTab: () => stepTab(1), prevTab: () => stepTab(-1),
   focusAddress: async () => { await closeOverlay(); await Toolbars.reveal('address'); await act('focusUI'); $('address').focus(); $('address').select(); },
   addFavorite, preferences: () => preferences(), showFavorites: () => toggleExplorer('favorites'), showHistory: () => toggleExplorer('history'),
+  newPrivateTab: () => act('newPrivateTab'), newPrivateWindow: () => act('newPrivateWindow'),
+  toggleSiteBlocking: () => act('toggleSiteBlocking'), toggleSitePopups: () => act('toggleSitePopups'),
   search: () => act('navigate', engines[settings.search].url.split('/').slice(0, 3).join('/')),
   customize: () => Toolbars.customize(),
   findBar: async () => { await closeOverlay(); await Toolbars.showFind(true); await act('focusUI'); $('findtext').focus(); $('findtext').select(); },
@@ -225,7 +253,8 @@ const item = (label, command, key, extra = {}) => ({ label, key, run: commands[c
 const save = (patch) => () => browser.save(patch);
 
 const menus = {
-  File: () => [item('New Tab', 'newTab', 'Ctrl+T'), item('Close Tab', 'closeTab', 'Ctrl+W'), '-',
+  File: () => [item('New Tab', 'newTab', 'Ctrl+T'), item('New Private Tab', 'newPrivateTab', 'Ctrl+Shift+P'), item('New Private Window', 'newPrivateWindow', 'Ctrl+Shift+N'),
+    item('Close Tab', 'closeTab', 'Ctrl+W'), '-',
     item('Open...', 'openFile', 'Ctrl+O'), item('Save As...', 'savePage', 'Ctrl+S'), item('Print...', 'print', 'Ctrl+P'), '-',
     { label: 'Exit', run: () => act('close') }],
   Edit: () => [...[['Undo', 'undo', 'Ctrl+Z'], ['Cut', 'cut', 'Ctrl+X'], ['Copy', 'copy', 'Ctrl+C'], ['Paste', 'paste', 'Ctrl+V'], ['Select All', 'selectAll', 'Ctrl+A']]
@@ -238,6 +267,8 @@ const menus = {
   Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
     ...settings.favorites.slice(0, 25).map((f) => ({ label: f.title, run: () => act('navigate', f.url) }))],
   Tools: () => [item('Delete Browsing History...', 'clearData', 'Ctrl+Shift+Del'), '-',
+    { label: 'Block Ads on This Site', checked: !!current()?.site && !current().siteBlockingOff, disabled: !current()?.site, run: () => act('toggleSiteBlocking') },
+    { label: 'Allow Pop-ups from This Site', checked: !!current()?.sitePopupsAllowed, disabled: !current()?.site, run: () => act('toggleSitePopups') }, '-',
     { label: 'Dark Mode', checked: settings.darkMode, run: save({ darkMode: !settings.darkMode }) },
     { label: 'Theme  ▸', run: () => choiceMenu('theme', themeData.themes) },
     { label: 'Color  ▸', run: () => choiceMenu('colour', [{ id: 'default', name: 'Default' }, ...themeData.colours]) },
@@ -306,7 +337,7 @@ function render() {
   strip.replaceChildren(...state.tabs.map((tab) => {
     const close = el('button', { className: 'tool', textContent: '×', title: 'Close Tab (Ctrl+W)' });
     close.onclick = (e) => { e.stopPropagation(); act('closeTab', tab.id); };
-    const node = el('div', { className: 'tab' + (tab.id === state.activeId ? ' on' : ''), role: 'tab', tabIndex: 0, title: tab.title },
+    const node = el('div', { className: 'tab' + (tab.id === state.activeId ? ' on' : '') + (tab.private ? ' private' : ''), role: 'tab', tabIndex: 0, title: tab.title },
       el('img', { src: tab.icon || ICONS.page, alt: '' }), el('span', { textContent: tab.title }), close);
     node.onclick = () => act('selectTab', tab.id);
     node.onkeydown = (e) => { if (e.key === 'Enter') act('selectTab', tab.id); };
@@ -314,7 +345,9 @@ function render() {
     return node;
   }));
   if (!t) return;
-  $('title').textContent = `${t.title} - HyperXplorer`;
+  $('title').textContent = `${t.title} - HyperXplorer${t.private ? ' [InPrivate]' : ''}`;
+  $('privbadge').hidden = !t.private;
+  $('blocked').textContent = !t.site ? 'Blocking: n/a' : t.siteBlockingOff ? 'Blocking off' : `${t.blocked} blocked`;
   Toolbars.state();
   // Keep what the user is typing, unless the tab or its address changed.
   const key = `${t.id} ${t.url}`;
@@ -350,6 +383,8 @@ function closeFind() {
 async function start() {
   const init = await browser.init();
   ({ settings, themeData, engines, versions } = init);
+  privateWindow = init.private;
+  document.body.classList.toggle('private-window', privateWindow);
   applyTheme(settings);
   buildChrome();
   Toolbars.apply();

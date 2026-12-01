@@ -215,3 +215,16 @@ body[data-panel="right"] #splitter { left: -1px; }
 #explorer header b { cursor: move; flex: 1; }
 .side-buttons { flex: none !important; width: 120px; }
 .note { margin-top: 8px; min-height: 16px; overflow-wrap: anywhere; }
+
+/* private browsing, blocking, checkboxes */
+#privbadge { padding: 0 6px; font-weight: bold; color: var(--selectionText); background: var(--selection); }
+.tab.private span::before { content: "InPrivate "; font-weight: bold; }
+.private-window #titlebar { background: linear-gradient(#3a3a3a, #1c1c1c) !important; color: #fff; }
+.tool.shield-off img { filter: grayscale(1); opacity: .7; }
+input[type="checkbox"] { appearance: none; width: 13px; height: 13px; margin: 0 7px 0 0; vertical-align: -2px; border: 1px solid var(--shadow); background: var(--window); position: relative; }
+input[type="checkbox"]:checked::after { content: ""; position: absolute; left: 3px; top: 0; width: 3px; height: 7px; border: solid var(--text); border-width: 0 2px 2px 0; transform: rotate(40deg); }
+.check { display: flex; align-items: center; min-height: 22px; }
+.sitelists { display: flex; gap: 8px; margin-top: 6px; }
+.sitelists > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sitelists select { flex: none; height: 80px; width: 100%; }
+.sitelists .push { min-width: 0; }

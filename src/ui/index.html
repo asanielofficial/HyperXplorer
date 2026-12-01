@@ -36,7 +36,7 @@
     <div class="bar" data-bar="menu"><div class="grip"></div><div id="menubar"></div><div id="throbber" aria-hidden="true"></div></div>
     <div class="bar" data-bar="buttons"><div class="grip"></div><div id="toolbar"></div></div>
     <form class="bar" data-bar="address" id="addressrow"><div class="grip"></div>
-      <label for="address">Address</label>
+      <label for="address">Address</label><span id="privbadge" hidden>InPrivate</span>
       <div class="field"><img id="addressicon" alt=""><input id="address" spellcheck="false" autocomplete="off"></div>
       <button class="tool" id="go" type="submit">Go</button>
     </form>
@@ -49,6 +49,7 @@
     <div class="bar" data-bar="status"><div class="grip"></div><div id="statusbar">
       <div class="cell grow" id="status" data-part="status">Done</div>
       <div class="cell" id="progress" data-part="progress"><div></div></div>
+      <div class="cell" id="blocked" data-part="blocked">0 blocked</div>
       <div class="cell" id="zoom" data-part="zoom">100%</div>
       <div class="cell" id="zone" data-part="zone">Internet</div>
     </div></div>
