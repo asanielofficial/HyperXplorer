@@ -16,6 +16,16 @@ const ICONS = (() => {
     print: svg('<rect x="6" y="3" width="12" height="6" fill="#fff" stroke="#555"/><rect x="3" y="9" width="18" height="8" fill="#b9bec6" stroke="#444"/><rect x="6" y="14" width="12" height="7" fill="#fff" stroke="#555"/>'),
     page: svg('<path d="M6 2h9l4 4v16H6z" fill="#fff" stroke="#556"/><path d="M15 2v4h4M9 10h7M9 13h7M9 16h5" fill="none" stroke="#578"/>'),
     app: svg(disc('#1f5fa8') + '<path d="M16.500 7.500l-3 6-6 3 3-6z" fill="#fff"/><circle cx="12" cy="12" r="1.300" fill="#c4392f"/>'),
+    newtab: svg('<path d="M4 4h13v16H4z" fill="#fff" stroke="#556"/><circle cx="17" cy="17" r="6" fill="#2f8f3a"/><path d="M17 14v6M14 17h6" stroke="#fff" stroke-width="2"/>'),
+    open: svg('<path d="M2 6h7l2 3h10v11H2z" fill="#f2c94c" stroke="#7a5c10"/><path d="M5 12h18l-3 8H2z" fill="#ffe08a" stroke="#7a5c10"/>'),
+    save: svg('<path d="M3 3h15l3 3v15H3z" fill="#3b6fb0" stroke="#16365c"/><rect x="7" y="3" width="9" height="6" fill="#dde6f0"/><rect x="6" y="13" width="12" height="8" fill="#fff"/>'),
+    find: svg('<path d="M4 2h11l4 4v16H4z" fill="#fff" stroke="#556"/><circle cx="11" cy="12" r="4.500" fill="#bfe0f7" stroke="#345" stroke-width="1.800"/><path d="M14 15l5 5" stroke="#8a5a20" stroke-width="2.600"/>'),
+    zoomin: svg('<circle cx="10" cy="10" r="7" fill="#fff" stroke="#345" stroke-width="2"/><path d="M6.500 10h7M10 6.500v7M15 15l6 6" stroke="#234" stroke-width="2.400"/>'),
+    zoomout: svg('<circle cx="10" cy="10" r="7" fill="#fff" stroke="#345" stroke-width="2"/><path d="M6.500 10h7M15 15l6 6" stroke="#234" stroke-width="2.400"/>'),
+    fullscreen: svg('<rect x="2" y="4" width="20" height="16" fill="#cfe2f7" stroke="#345"/><path d="M5 11V7h4M19 11V7h-4M5 13v4h4M19 13v4h-4" fill="none" stroke="#234" stroke-width="2"/>'),
+    source: svg('<rect x="2" y="3" width="20" height="18" fill="#fff" stroke="#445"/><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" fill="none" stroke="#2a62a8" stroke-width="2.200"/>'),
+    addfavorite: svg('<path d="M10 3l2.400 5 5.400.7-4 3.800 1 5.500-4.800-2.600L5.200 18l1-5.500-4-3.800L7.600 8z" fill="#f6c21c" stroke="#8a6400"/><circle cx="18" cy="17" r="5" fill="#2f8f3a"/><path d="M18 14.500v5M15.500 17h5" stroke="#fff" stroke-width="1.800"/>'),
+    options: svg('<circle cx="12" cy="12" r="7" fill="none" stroke="#667" stroke-width="4" stroke-dasharray="3.200 2.300"/><circle cx="12" cy="12" r="5" fill="#cdd3dc" stroke="#445"/><circle cx="12" cy="12" r="2" fill="#fff" stroke="#445"/>'),
     lock: svg('<path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#7a6320" stroke-width="2.200"/><rect x="5" y="11" width="14" height="10" fill="#f6c21c" stroke="#7a6320"/>'),
   };
 })();

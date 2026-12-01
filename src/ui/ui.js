@@ -1,4 +1,4 @@
-/* global browser, ClassicTheme, ICONS */
+/* global browser, ClassicTheme, ICONS, Layout, Toolbars */
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -111,7 +111,7 @@ function addFavorite() {
 
 async function renderExplorer() {
   $('explorer').hidden = !explorerMode;
-  for (const mode of ['favorites', 'history']) $('tool-' + mode).classList.toggle('on', explorerMode === mode);
+  Toolbars.state();
   if (!explorerMode) return;
   const favorites = explorerMode === 'favorites';
   const items = favorites ? settings.favorites : await browser.history();
@@ -207,8 +207,10 @@ const commands = {
   devTools: () => act('devTools'), clearData: () => act('clearData'), fullscreen: () => act('fullscreen'),
   zoomIn: () => act('zoom', 1), zoomOut: () => act('zoom', -1), zoomReset: () => act('zoom', 0),
   nextTab: () => stepTab(1), prevTab: () => stepTab(-1),
-  focusAddress: async () => { await closeOverlay(); await act('focusUI'); $('address').focus(); $('address').select(); },
+  focusAddress: async () => { await closeOverlay(); await Toolbars.reveal('address'); await act('focusUI'); $('address').focus(); $('address').select(); },
   addFavorite, preferences: () => preferences(), showFavorites: () => toggleExplorer('favorites'), showHistory: () => toggleExplorer('history'),
+  search: () => act('navigate', engines[settings.search].url.split('/').slice(0, 3).join('/')),
+  customize: () => Toolbars.customize(),
   findBar: async () => { await closeOverlay(); $('findbar').hidden = false; await act('focusUI'); $('findtext').focus(); $('findtext').select(); },
 };
 
@@ -226,7 +228,9 @@ const menus = {
     { label: 'Exit', run: () => act('close') }],
   Edit: () => [...[['Undo', 'undo', 'Ctrl+Z'], ['Cut', 'cut', 'Ctrl+X'], ['Copy', 'copy', 'Ctrl+C'], ['Paste', 'paste', 'Ctrl+V'], ['Select All', 'selectAll', 'Ctrl+A']]
     .map(([label, what, key]) => ({ label, key, run: () => act('edit', what) })), '-', item('Find on This Page...', 'findBar', 'Ctrl+F')],
-  View: () => [item('Stop', 'stop'), item('Refresh', 'reload', 'F5'), '-',
+  View: () => [{ label: 'Toolbars  ▸', run: () => anchored('View', Toolbars.menuItems()) },
+    { label: 'Status Bar', checked: settings.toolbars.statusBar, run: () => Toolbars.change({ statusBar: !settings.toolbars.statusBar }) }, '-',
+    item('Stop', 'stop'), item('Refresh', 'reload', 'F5'), '-',
     item('Zoom In', 'zoomIn', 'Ctrl++'), item('Zoom Out', 'zoomOut', 'Ctrl+-'), item('Actual Size', 'zoomReset', 'Ctrl+0'), '-',
     item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
   Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
@@ -240,14 +244,20 @@ const menus = {
   Help: () => [{ label: 'About HyperXplorer', run: about }],
 };
 
-function openMenu(name) {
-  const b = [...document.querySelectorAll('.menutitle')].find((x) => x.textContent === name).getBoundingClientRect();
-  showMenu(b.left, b.bottom, menus[name](), name);
+// Menus open under their title, or beside it when the menu bar stands on a side.
+function anchored(name, items) {
+  const title = [...document.querySelectorAll('.menutitle')].find((x) => x.textContent === name);
+  const b = title.getBoundingClientRect();
+  const side = title.closest('.dock')?.id.replace('dock-', '');
+  if (side === 'left') return showMenu(b.right, b.top, items, name);
+  if (side === 'right') return showMenu(b.left - 200, b.top, items, name);
+  return showMenu(b.left, b.bottom, items, name);
 }
 
+const openMenu = (name) => anchored(name, menus[name]());
+
 function choiceMenu(key, list) {
-  const b = [...document.querySelectorAll('.menutitle')].find((x) => x.textContent === 'Tools').getBoundingClientRect();
-  showMenu(b.left, b.bottom, list.map((c) => ({ label: c.name, checked: settings[key] === c.id, run: save({ [key]: c.id }) })), 'Tools');
+  anchored('Tools', list.map((c) => ({ label: c.name, checked: settings[key] === c.id, run: save({ [key]: c.id }) })));
 }
 
 function contextMenu(p) {
@@ -270,19 +280,6 @@ function buildChrome() {
     b.onclick = () => openMenu(name);
     b.onmouseenter = () => { if (overlayKind === 'menu') openMenu(name); };
     $('menubar').append(b);
-  }
-  const tools = [['back', 'Back', 'back', true], ['forward', '', 'forward'], ['stop', '', 'stop'], ['reload', '', 'reload'], ['home', '', 'home'], null,
-    ['search', 'Search', 'search', true], ['favorites', 'Favorites', 'showFavorites', true], ['history', 'History', 'showHistory', true], null, ['print', '', 'print']];
-  const names = { forward: 'Forward', stop: 'Stop', reload: 'Refresh', home: 'Home', print: 'Print' };
-  for (const spec of tools) {
-    if (!spec) { $('toolbar').append(el('div', { className: 'separator' })); continue; }
-    const [id, label, command, showLabel] = spec;
-    const b = el('button', { className: 'tool', id: 'tool-' + id, title: label || names[id], type: 'button' }, el('img', { src: ICONS[id], alt: label || names[id] }));
-    if (showLabel) b.append(el('span', { textContent: label }));
-    b.onclick = command === 'search'
-      ? () => act('navigate', engines[settings.search].url.split('/').slice(0, 3).join('/'))
-      : commands[command];
-    $('toolbar').append(b);
   }
   $('titleicon').src = ICONS.app;
 }
@@ -316,9 +313,7 @@ function render() {
   }));
   if (!t) return;
   $('title').textContent = `${t.title} - HyperXplorer`;
-  $('tool-back').disabled = !t.canGoBack;
-  $('tool-forward').disabled = !t.canGoForward;
-  $('tool-stop').disabled = !t.loading;
+  Toolbars.state();
   // Keep what the user is typing, unless the tab or its address changed.
   const key = `${t.id} ${t.url}`;
   if (key !== shownURL) { shownURL = key; addressDirty = false; }
@@ -355,6 +350,7 @@ async function start() {
   ({ settings, themeData, engines, versions } = init);
   applyTheme(settings);
   buildChrome();
+  Toolbars.apply();
   document.body.classList.toggle('maximized', init.maximized);
   new ResizeObserver(reportArea).observe($('page'));
   addEventListener('resize', () => { reportArea(); if (overlayKind === 'menu') closeOverlay(); });
@@ -386,7 +382,7 @@ async function start() {
   });
 
   browser.on('tabs', (s) => { state = s; render(); if (explorerMode === 'history' && !current()?.loading) renderExplorer(); });
-  browser.on('settings', (s) => { settings = s; applyTheme(settings); renderExplorer(); });
+  browser.on('settings', (s) => { settings = s; applyTheme(settings); Toolbars.apply(); renderExplorer(); });
   browser.on('status', setStatus);
   browser.on('hover', (url) => { hoverURL = url; drawStatus(); });
   browser.on('found', (r) => { $('findcount').textContent = r.total ? `${r.current} of ${r.total}` : 'No matches'; });

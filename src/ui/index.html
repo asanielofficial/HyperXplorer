@@ -14,27 +14,24 @@
       <button class="tb" id="max" aria-label="Maximize"><i></i></button>
       <button class="tb" id="close" aria-label="Close"><i></i></button>
     </div>
-    <div id="menurow" class="row"><div id="menubar"></div><div id="throbber" aria-hidden="true"></div></div>
-    <div id="toolbar" class="row"></div>
-    <form id="addressrow" class="row">
-      <label for="address">Address</label>
-      <div class="field"><img id="addressicon" alt=""><input id="address" spellcheck="false" autocomplete="off"></div>
-      <button class="tool" id="go" type="submit">Go</button>
-    </form>
+    <div id="dock-top" class="dock"></div>
     <div id="tabstrip" class="row"><div id="tabs" role="tablist"></div><button class="tool" id="newtab" title="New Tab (Ctrl+T)">+</button></div>
     <div id="middle">
+      <div id="dock-left" class="dock side"></div>
       <aside id="explorer" hidden>
         <header><b id="explorertitle"></b><button class="tool" id="explorerclose" aria-label="Close">×</button></header>
         <button class="push" id="explorerbutton"></button>
         <ul id="explorerlist" class="field"></ul>
       </aside>
       <main id="page"><img id="shot" alt="" hidden></main>
+      <div id="dock-right" class="dock side"></div>
     </div>
     <div id="findbar" class="row" hidden>
       <label for="findtext">Find:</label><div class="field"><input id="findtext" spellcheck="false"></div>
       <button class="push" id="findprev">Previous</button><button class="push" id="findnext">Next</button>
       <span id="findcount"></span><button class="tool" id="findclose" aria-label="Close">×</button>
     </div>
+    <div id="dock-bottom" class="dock"></div>
     <div id="statusbar">
       <div class="cell grow" id="status">Done</div>
       <div class="cell" id="progress"><div></div></div>
@@ -43,8 +40,21 @@
     </div>
   </div>
   <div id="overlay"></div>
+  <div id="drop" hidden></div>
+  <div id="parts" hidden>
+    <div class="bar" data-bar="menu"><div class="grip"></div><div id="menubar"></div><div id="throbber" aria-hidden="true"></div></div>
+    <div class="bar" data-bar="buttons"><div class="grip"></div><div id="toolbar"></div></div>
+    <form class="bar" data-bar="address" id="addressrow"><div class="grip"></div>
+      <label for="address">Address</label>
+      <div class="field"><img id="addressicon" alt=""><input id="address" spellcheck="false" autocomplete="off"></div>
+      <button class="tool" id="go" type="submit">Go</button>
+    </form>
+    <div class="bar" data-bar="links"><div class="grip"></div><span class="barname">Links</span><div id="linkslist"></div></div>
+  </div>
   <script src="../shared/theme.js"></script>
+  <script src="../shared/layout.js"></script>
   <script src="icons.js"></script>
+  <script src="toolbars.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>

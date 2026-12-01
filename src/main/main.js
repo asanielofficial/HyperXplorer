@@ -5,6 +5,7 @@ const { pathToFileURL } = require('url');
 const { Store } = require('./store');
 const pages = require('./pages');
 const Theme = require('../shared/theme');
+const Layout = require('../shared/layout');
 const { toURL, ENGINES } = require('../shared/address');
 
 app.setName('HyperXplorer');
@@ -285,8 +286,12 @@ function publicSettings() {
   return {
     theme: d.theme, darkMode: d.darkMode, colour: d.colour, home: d.home, search: d.search,
     favorites: d.favorites, history: d.history.slice(0, 200),
+    toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
   };
 }
+
+const cleanLinks = (list) => list.filter((f) => f && typeof f.url === 'string')
+  .map((f) => ({ url: f.url, title: String(f.title || f.url) })).slice(0, 500);
 
 function saveSettings(patch) {
   const clean = {};
@@ -295,13 +300,14 @@ function saveSettings(patch) {
   if (typeof patch.colour === 'string') clean.colour = patch.colour;
   if (typeof patch.search === 'string' && ENGINES[patch.search]) clean.search = patch.search;
   if (typeof patch.home === 'string') clean.home = toURL(patch.home, store.data.search) || 'classic://home/';
-  if (Array.isArray(patch.favorites)) {
-    clean.favorites = patch.favorites.filter((f) => f && typeof f.url === 'string')
-      .map((f) => ({ url: f.url, title: String(f.title || f.url) })).slice(0, 500);
-  }
+  if (Array.isArray(patch.favorites)) clean.favorites = cleanLinks(patch.favorites);
+  if (Array.isArray(patch.links)) clean.links = cleanLinks(patch.links);
+  if (patch.toolbars) clean.toolbars = Layout.normalize(patch.toolbars);
   store.set(clean);
-  // Redraw built-in pages in the new colours.
-  for (const t of tabs.values()) if (t.view.webContents.getURL().startsWith('classic:')) t.view.webContents.reload();
+  // Redraw built-in pages when something they show has changed.
+  if (Object.keys(clean).some((k) => k !== 'toolbars' && k !== 'links')) {
+    for (const t of tabs.values()) if (t.view.webContents.getURL().startsWith('classic:')) t.view.webContents.reload();
+  }
   send('settings', publicSettings());
 }
 

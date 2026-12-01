@@ -36,6 +36,11 @@ On macOS, allow the app under System Settings > Privacy & Security after the fir
 Menu bar, toolbar, address bar, tabs, Favorites and History bars, find in page, zoom, printing, saving,
 downloads, view source, developer tools, and Windows Classic, Luna and Aero in light, dark and seven colors.
 
+**Toolbars:** drag a bar by its grip to reorder it, share a row, or dock it at the top, bottom or sides (the
+Address Bar stays at the top or bottom). Right-click a bar, or use View > Toolbars, to move or hide bars, lock
+or reset them, and choose buttons, icon size and labels. Add the current page to the Links bar with its **+**
+button; right-click a link to rename, reorder or remove it.
+
 **Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
 `examples/plum.json`) in the folder opened by Tools > Open Settings Folder, then restart.
 
