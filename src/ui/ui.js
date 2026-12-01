@@ -52,6 +52,7 @@ async function openOverlay(kind) {
   overlayKind = kind;
   overlay.replaceChildren();
   overlay.classList.add('open');
+  document.body.classList.add('overlay-open');
   return true;
 }
 
@@ -61,6 +62,7 @@ async function closeOverlay() {
   overlayKind = '';
   overlay.replaceChildren();
   overlay.classList.remove('open');
+  document.body.classList.remove('overlay-open');
   document.querySelectorAll('.menutitle.on').forEach((b) => b.classList.remove('on'));
   await browser.freeze(false);
   $('shot').hidden = true;
@@ -211,7 +213,7 @@ const commands = {
   addFavorite, preferences: () => preferences(), showFavorites: () => toggleExplorer('favorites'), showHistory: () => toggleExplorer('history'),
   search: () => act('navigate', engines[settings.search].url.split('/').slice(0, 3).join('/')),
   customize: () => Toolbars.customize(),
-  findBar: async () => { await closeOverlay(); $('findbar').hidden = false; await act('focusUI'); $('findtext').focus(); $('findtext').select(); },
+  findBar: async () => { await closeOverlay(); await Toolbars.showFind(true); await act('focusUI'); $('findtext').focus(); $('findtext').select(); },
 };
 
 function stepTab(step) {
@@ -229,7 +231,7 @@ const menus = {
   Edit: () => [...[['Undo', 'undo', 'Ctrl+Z'], ['Cut', 'cut', 'Ctrl+X'], ['Copy', 'copy', 'Ctrl+C'], ['Paste', 'paste', 'Ctrl+V'], ['Select All', 'selectAll', 'Ctrl+A']]
     .map(([label, what, key]) => ({ label, key, run: () => act('edit', what) })), '-', item('Find on This Page...', 'findBar', 'Ctrl+F')],
   View: () => [{ label: 'Toolbars  ▸', run: () => anchored('View', Toolbars.menuItems()) },
-    { label: 'Status Bar', checked: settings.toolbars.statusBar, run: () => Toolbars.change({ statusBar: !settings.toolbars.statusBar }) }, '-',
+    { label: 'Layouts...', run: () => Toolbars.layouts() }, '-',
     item('Stop', 'stop'), item('Refresh', 'reload', 'F5'), '-',
     item('Zoom In', 'zoomIn', 'Ctrl++'), item('Zoom Out', 'zoomOut', 'Ctrl+-'), item('Actual Size', 'zoomReset', 'Ctrl+0'), '-',
     item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
@@ -339,7 +341,7 @@ function find(next, forward = true) {
 }
 
 function closeFind() {
-  $('findbar').hidden = true;
+  Toolbars.showFind(false);
   $('findcount').textContent = '';
   act('find', { text: '' });
   act('focusPage');
@@ -357,7 +359,7 @@ async function start() {
 
   $('min').onclick = () => act('minimize');
   $('max').onclick = () => act('maximize');
-  $('titlebar').querySelector('#close').onclick = () => act('close');
+  $('close').onclick = () => act('close');
   $('addressrow').onsubmit = (e) => { e.preventDefault(); addressDirty = false; act('navigate', $('address').value); };
   $('address').oninput = () => { addressDirty = true; };
   $('address').onfocus = () => setTimeout(() => $('address').select(), 0);

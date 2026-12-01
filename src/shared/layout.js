@@ -3,7 +3,10 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Layout = factory();
 })(this, function () {
-  const BARS = { menu: 'Menu Bar', buttons: 'Standard Buttons', address: 'Address Bar', links: 'Links' };
+  const BARS = { menu: 'Menu Bar', buttons: 'Standard Buttons', address: 'Address Bar', links: 'Links', tabs: 'Tab Bar', find: 'Find Bar', status: 'Status Bar' };
+  const PARTS = { status: 'Message', progress: 'Progress', zoom: 'Zoom', zone: 'Security Zone' };
+  // Where a bar goes when a saved layout does not mention it.
+  const HOME = { tabs: 'top', find: 'bottom', status: 'bottom' };
   const DOCKS = ['top', 'bottom', 'left', 'right'];
   const SIDES = ['left', 'right'];
 
@@ -32,19 +35,21 @@
   const SEPARATOR = '|';
 
   const DEFAULT = {
-    docks: { top: [['menu'], ['buttons'], ['address'], ['links']], bottom: [], left: [], right: [] },
+    docks: { top: [['menu'], ['buttons'], ['address'], ['links'], ['tabs']], bottom: [['find'], ['status']], left: [], right: [] },
     hidden: [],
     locked: false,
     iconSize: 'large',
     labels: 'selective',
-    statusBar: true,
+    titleBar: true,
+    panel: { side: 'left', width: 230 },
+    statusParts: ['status', 'progress', 'zoom', 'zone'],
     buttons: ['back', 'forward', 'stop', 'reload', 'home', SEPARATOR, 'search', 'favorites', 'history', SEPARATOR, 'print'],
   };
 
   const copy = (value) => JSON.parse(JSON.stringify(value));
   const defaults = () => copy(DEFAULT);
-  // The address bar needs width, so it cannot stand on a side.
-  const canDock = (bar, dock) => DOCKS.includes(dock) && !(bar === 'address' && SIDES.includes(dock));
+  // The address and find bars need width, so they cannot stand on a side.
+  const canDock = (bar, dock) => DOCKS.includes(dock) && !((bar === 'address' || bar === 'find') && SIDES.includes(dock));
 
   // Turns anything (an old or damaged settings file included) into a usable layout.
   function normalize(input) {
@@ -61,12 +66,22 @@
           }))
           .filter((row) => row.length);
       }
-      for (const bar of Object.keys(BARS)) if (!seen.has(bar)) out.docks.top.push([bar]);
+      for (const bar of Object.keys(BARS)) if (!seen.has(bar)) out.docks[HOME[bar] || 'top'].push([bar]);
     }
-    // The menu bar cannot be hidden: it is the way back to everything else.
-    if (Array.isArray(source.hidden)) out.hidden = Object.keys(BARS).filter((b) => b !== 'menu' && source.hidden.includes(b));
+    // The menu bar cannot be hidden (it is the way back to everything else), and the find bar shows only when in use.
+    if (Array.isArray(source.hidden)) out.hidden = Object.keys(BARS).filter((b) => b !== 'menu' && b !== 'find' && source.hidden.includes(b));
+    if (source.statusBar === false && !out.hidden.includes('status')) out.hidden.push('status'); // 0.2.0 files
     if (typeof source.locked === 'boolean') out.locked = source.locked;
-    if (typeof source.statusBar === 'boolean') out.statusBar = source.statusBar;
+    if (typeof source.titleBar === 'boolean') out.titleBar = source.titleBar;
+    if (source.panel && typeof source.panel === 'object') {
+      if (SIDES.includes(source.panel.side)) out.panel.side = source.panel.side;
+      const w = Number(source.panel.width);
+      if (Number.isFinite(w)) out.panel.width = Math.max(120, Math.min(800, Math.round(w)));
+    }
+    if (Array.isArray(source.statusParts)) {
+      const parts = source.statusParts.filter((p, i, all) => Object.hasOwn(PARTS, p) && all.indexOf(p) === i);
+      out.statusParts = parts.length ? parts : ['status'];
+    }
     if (['large', 'small'].includes(source.iconSize)) out.iconSize = source.iconSize;
     if (['all', 'selective', 'none'].includes(source.labels)) out.labels = source.labels;
     if (Array.isArray(source.buttons)) {
@@ -109,5 +124,20 @@
     return out;
   }
 
-  return { BARS, DOCKS, BUTTONS, SEPARATOR, defaults, normalize, move, find, canDock };
+  // Ready-made arrangements, offered beside the ones people save.
+  const PRESETS = () => {
+    const compact = defaults();
+    Object.assign(compact, { iconSize: 'small', labels: 'none', hidden: ['links'] });
+    compact.docks.top = [['menu', 'tabs'], ['buttons', 'address'], ['links']];
+    const vertical = defaults();
+    vertical.docks.top = vertical.docks.top.filter((r) => r[0] !== 'tabs');
+    vertical.docks.left = [['tabs']];
+    return [
+      { name: 'Default', toolbars: defaults() },
+      { name: 'Compact', toolbars: normalize(compact) },
+      { name: 'Vertical Tabs', toolbars: normalize(vertical) },
+    ];
+  };
+
+  return { PARTS, PRESETS, BARS, DOCKS, BUTTONS, SEPARATOR, defaults, normalize, move, find, canDock };
 });

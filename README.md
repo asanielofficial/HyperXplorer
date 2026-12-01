@@ -41,6 +41,12 @@ Address Bar stays at the top or bottom). Right-click a bar, or use View > Toolba
 or reset them, and choose buttons, icon size and labels. Add the current page to the Links bar with its **+**
 button; right-click a link to rename, reorder or remove it.
 
+**More to move (0.2.1):** the Tab Bar can sit at the top, bottom or a side, or share a top row with another bar.
+The Status Bar and Find Bar move too, and the Favorites/History panel resizes (drag its edge) and switches sides
+(drag its title). Right-click the Status Bar to show, hide or reorder its parts. View > Toolbars > Title Bar hides
+the title bar; the window buttons then move to the menu bar. **View > Layouts...** applies built-in layouts, saves
+your own, and exports or imports them as `.hxlayout.json` files to share between computers.
+
 **Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
 `examples/plum.json`) in the folder opened by Tools > Open Settings Folder, then restart.
 

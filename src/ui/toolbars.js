@@ -7,6 +7,7 @@ const Toolbars = (() => {
     if (!barNode.menu) for (const node of document.querySelectorAll('[data-bar]')) barNode[node.dataset.bar] = node;
   };
   const config = () => settings.toolbars;
+  let findOpen = false;
 
   // Apply at once, then save, so quick successive changes build on each other.
   function change(patch) {
@@ -17,16 +18,27 @@ const Toolbars = (() => {
 
   function apply() {
     grab();
+    if (!wired) wire();
     const t = config();
     document.body.classList.toggle('locked', t.locked);
     document.body.classList.toggle('small-icons', t.iconSize === 'small');
-    document.body.classList.toggle('no-status', !t.statusBar);
+    document.body.classList.toggle('no-titlebar', !t.titleBar);
+    document.body.dataset.panel = t.panel.side;
+    $('explorer').style.width = t.panel.width + 'px';
+    const off = (bar) => t.hidden.includes(bar) || (bar === 'find' && !findOpen);
     const focused = document.activeElement;
     for (const dock of Layout.DOCKS) {
-      const rows = t.docks[dock].map((row) => row.filter((bar) => !t.hidden.includes(bar))).filter((row) => row.length);
-      $('dock-' + dock).replaceChildren(...rows.map((row) => el('div', { className: 'barrow' }, ...row.map((bar) => barNode[bar]))));
+      const rows = t.docks[dock].map((row) => row.filter((bar) => !off(bar))).filter((row) => row.length);
+      $('dock-' + dock).replaceChildren(...rows.map((row) => el('div', { className: 'barrow' }, ...row.map((bar) => {
+        barNode[bar].dataset.dock = dock;
+        return barNode[bar];
+      }))));
     }
-    for (const bar of t.hidden) $('parts').append(barNode[bar]);
+    for (const bar of Object.keys(Layout.BARS)) if (off(bar)) $('parts').append(barNode[bar]);
+    // Window buttons live in the title bar, or on the menu bar when the title bar is hidden.
+    (t.titleBar ? $('titlebar') : barNode.menu).append($('winbtns'));
+    for (const cell of document.querySelectorAll('#statusbar .cell')) cell.hidden = !t.statusParts.includes(cell.dataset.part);
+    $('statusbar').append(...t.statusParts.map((p) => document.querySelector(`#statusbar [data-part="${p}"]`)));
     if (focused?.isConnected && focused !== document.body) focused.focus();
     drawButtons();
     drawLinks();
@@ -122,6 +134,12 @@ const Toolbars = (() => {
 
   // ---- menus ----
 
+  async function showFind(open) {
+    findOpen = open;
+    apply();
+    await new Promise((done) => requestAnimationFrame(done));
+  }
+
   function toggle(bar) {
     const hidden = config().hidden;
     change({ hidden: hidden.includes(bar) ? hidden.filter((b) => b !== bar) : [...hidden, bar] });
@@ -131,13 +149,29 @@ const Toolbars = (() => {
     if (config().hidden.includes(bar)) await change({ hidden: config().hidden.filter((b) => b !== bar) });
   }
 
-  function menuItems(bar) {
+  function menuItems(bar, part) {
     const t = config();
-    const items = Object.entries(Layout.BARS).map(([id, name]) => ({
+    const items = Object.entries(Layout.BARS).filter(([id]) => id !== 'find').map(([id, name]) => ({
       label: name, checked: !t.hidden.includes(id), disabled: id === 'menu', run: () => toggle(id),
     }));
+    items.push({ label: 'Title Bar', checked: t.titleBar, run: () => change({ titleBar: !t.titleBar }) });
+    if (bar === 'status') {
+      items.push('-');
+      const at = t.statusParts.indexOf(part);
+      if (at >= 0) {
+        const to = (step) => () => change({ statusParts: shift(t.statusParts, at, step) });
+        items.push({ label: `Move ${Layout.PARTS[part]} Earlier`, disabled: at === 0, run: to(-1) },
+          { label: `Move ${Layout.PARTS[part]} Later`, disabled: at === t.statusParts.length - 1, run: to(1) }, '-');
+      }
+      for (const [id, name] of Object.entries(Layout.PARTS)) {
+        const on = t.statusParts.includes(id);
+        items.push({ label: `Show ${name}`, checked: on, disabled: on && t.statusParts.length === 1,
+          run: () => change({ statusParts: on ? t.statusParts.filter((p) => p !== id) : [...t.statusParts, id] }) });
+      }
+    }
     items.push('-',
       { label: 'Lock the Toolbars', checked: t.locked, run: () => change({ locked: !t.locked }) },
+      { label: 'Layouts...', run: layouts },
       { label: 'Customize Buttons...', run: customize },
       { label: 'Reset Toolbars', run: () => change(Layout.defaults()) });
     if (bar && !t.locked) {
@@ -327,13 +361,139 @@ const Toolbars = (() => {
     addEventListener('keydown', onKey, true);
   }
 
+  // ---- the Favorites / History panel: resize and move ----
+
+  // Runs a pointer drag with the page swapped for a picture, so the pointer is not lost over it.
+  function pointerDrag(down, { move, end }) {
+    let started = false;
+    const finish = async (commit) => {
+      removeEventListener('pointermove', onMove);
+      removeEventListener('pointerup', onUp);
+      removeEventListener('pointercancel', onCancel);
+      removeEventListener('keydown', onKey, true);
+      if (!started) return;
+      await closeOverlay();
+      end(commit);
+    };
+    const onMove = (e) => {
+      if (!started) {
+        if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 4) return;
+        started = true;
+        openOverlay('drag');
+      }
+      move(e);
+    };
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); finish(false); } };
+    addEventListener('pointermove', onMove);
+    addEventListener('pointerup', onUp);
+    addEventListener('pointercancel', onCancel);
+    addEventListener('keydown', onKey, true);
+  }
+
+  function resizePanel(down) {
+    down.preventDefault();
+    const panel = $('explorer');
+    const box = panel.getBoundingClientRect();
+    const room = $('middle').getBoundingClientRect().width;
+    const before = config().panel;
+    const left = before.side === 'left';
+    let width = before.width;
+    pointerDrag(down, {
+      move: (e) => {
+        width = Math.round(Math.max(120, Math.min(room * 0.7, left ? e.clientX - box.left : box.right - e.clientX)));
+        panel.style.width = width + 'px';
+      },
+      end: (commit) => (commit ? change({ panel: { ...before, width } }) : (panel.style.width = before.width + 'px')),
+    });
+  }
+
+  function movePanel(down) {
+    if (down.button !== 0 || config().locked) return;
+    const before = config().panel;
+    let side = before.side;
+    pointerDrag(down, {
+      move: (e) => {
+        const middle = $('middle').getBoundingClientRect();
+        side = e.clientX < middle.left + middle.width / 2 ? 'left' : 'right';
+        document.body.dataset.panel = side;
+      },
+      end: (commit) => change({ panel: { ...before, side: commit ? side : before.side } }),
+    });
+  }
+
+  let wired = false;
+  const wire = () => {
+    wired = true;
+    $('splitter').addEventListener('pointerdown', resizePanel);
+    $('explorertitle').addEventListener('pointerdown', movePanel);
+  };
+
+  // ---- layouts: built in, saved, imported and exported ----
+
+  function ask(title, value, done) {
+    const input = el('input', { value, spellcheck: false, maxLength: 60 });
+    const ok = () => { const v = input.value.trim(); if (v) done(v); };
+    input.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
+    dialog(title, el('div', { className: 'field' }, input), [['OK', ok], ['Cancel', () => layouts()]]);
+    input.focus();
+    input.select();
+  }
+
+  async function layouts(picked = 0) {
+    if (!(await openOverlay('dialog'))) return;
+    const built = Layout.PRESETS();
+    const all = () => [...built.map((p) => ({ ...p, builtIn: true })), ...settings.presets];
+    const savePresets = async (presets) => { settings.presets = presets; await browser.save({ presets }); };
+    const unique = (name) => {
+      let n = name, i = 2;
+      while (all().some((p) => p.name.toLowerCase() === n.toLowerCase())) n = `${name} (${i++})`;
+      return n;
+    };
+    const select = el('select', { size: 9, id: 'presets', ariaLabel: 'Layouts' });
+    all().forEach((p, i) => select.append(el('option', { textContent: p.name + (p.builtIn ? '  (built in)' : ''), selected: i === picked })));
+    select.onchange = () => { picked = select.selectedIndex; sync(); };
+    const chosen = () => all()[select.selectedIndex];
+    const message = el('div', { className: 'note', textContent: '' });
+    const button = (text, onclick, id) => el('button', { className: 'push', type: 'button', textContent: text, onclick, id });
+    const remove = button('Delete', async () => {
+      await savePresets(settings.presets.filter((p) => p !== chosen()));
+      layouts(Math.max(0, picked - 1));
+    }, 'preset-delete');
+    const sync = () => { remove.disabled = !!chosen()?.builtIn; };
+    select.ondblclick = () => { change(chosen().toolbars); closeOverlay(); };
+    const body = el('div', {}, el('div', { className: 'lists' },
+      el('div', {}, select),
+      el('div', { className: 'side-buttons' },
+        button('Apply', () => { change(chosen().toolbars); closeOverlay(); }, 'preset-apply'),
+        button('Save Current...', () => ask('Save Layout', unique('My layout'), async (name) => {
+          await savePresets([...settings.presets, { name, toolbars: JSON.parse(JSON.stringify(config())) }]);
+          layouts(all().length);
+        }), 'preset-save'),
+        remove,
+        button('Export...', async () => {
+          const r = await act('exportLayout', { name: chosen().name, toolbars: chosen().toolbars });
+          message.textContent = r?.error ? r.error : r ? 'Saved to ' + r : '';
+        }, 'preset-export'),
+        button('Import...', async () => {
+          const r = await act('importLayout');
+          if (!r) return;
+          if (r.error) { message.textContent = r.error; return; }
+          await savePresets([...settings.presets, { name: unique(r.name), toolbars: r.toolbars }]);
+          layouts(all().length);
+        }, 'preset-import'))), message);
+    dialog('Layouts', body, [['Close', closeOverlay]]);
+    sync();
+  }
+
   addEventListener('pointerdown', startDrag);
   addEventListener('contextmenu', (e) => {
     const node = e.target.closest?.('[data-bar]');
     if (!node || e.target.tagName === 'INPUT') return;
     e.preventDefault();
-    showMenu(e.clientX, e.clientY, menuItems(node.dataset.bar));
+    showMenu(e.clientX, e.clientY, menuItems(node.dataset.bar, e.target.closest('[data-part]')?.dataset.part));
   });
 
-  return { apply, change, state: updateState, menuItems, customize, reveal };
+  return { apply, change, state: updateState, menuItems, customize, reveal, showFind, layouts };
 })();

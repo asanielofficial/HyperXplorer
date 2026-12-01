@@ -49,7 +49,8 @@ test('layout: damaged settings become a usable layout', () => {
   assert.deepStrictEqual(Layout.normalize(null), Layout.defaults());
   const l = Layout.normalize({ docks: { top: [['buttons', 'buttons', 'nope']], left: [['address', 'links']] }, hidden: ['menu', 'links'], buttons: ['back', 'back', '|', '|', 'x'] });
   assert.deepStrictEqual(l.docks.left, [['links']]);
-  assert.deepStrictEqual(l.docks.top, [['buttons'], ['menu'], ['address']]);
+  assert.deepStrictEqual(l.docks.top, [['buttons'], ['menu'], ['address'], ['tabs']]);
+  assert.deepStrictEqual(l.docks.bottom, [['find'], ['status']]);
   assert.deepStrictEqual(l.hidden, ['links']);
   assert.deepStrictEqual(l.buttons, ['back', '|', '|']);
 });
@@ -57,13 +58,24 @@ test('layout: damaged settings become a usable layout', () => {
 test('layout: moving, sharing rows and docking', () => {
   const start = Layout.defaults();
   const shared = Layout.move(start, 'address', { dock: 'top', row: 1, index: 1 });
-  assert.deepStrictEqual(shared.docks.top, [['menu'], ['buttons', 'address'], ['links']]);
+  assert.deepStrictEqual(shared.docks.top, [['menu'], ['buttons', 'address'], ['links'], ['tabs']]);
   const swapped = Layout.move(shared, 'buttons', { dock: 'top', row: 1, index: 2 });
   assert.deepStrictEqual(swapped.docks.top[1], ['address', 'buttons']);
   const side = Layout.move(start, 'buttons', { dock: 'left', row: 0, newRow: true });
   assert.deepStrictEqual(side.docks.left, [['buttons']]);
   const down = Layout.move(start, 'menu', { dock: 'top', row: 2, newRow: true });
-  assert.deepStrictEqual(down.docks.top, [['buttons'], ['menu'], ['address'], ['links']]);
+  assert.deepStrictEqual(down.docks.top, [['buttons'], ['menu'], ['address'], ['links'], ['tabs']]);
   assert.strictEqual(Layout.move(start, 'address', { dock: 'left' }), start);
   assert.deepStrictEqual(start, Layout.defaults());
+});
+
+test('layout: panel, status parts, old files and presets', () => {
+  const l = Layout.normalize({ panel: { side: 'right', width: 99999 }, statusParts: ['zoom', 'zoom', 'x', 'status'], statusBar: false, titleBar: false });
+  assert.deepStrictEqual(l.panel, { side: 'right', width: 800 });
+  assert.deepStrictEqual(l.statusParts, ['zoom', 'status']);
+  assert.deepStrictEqual(l.hidden, ['status']);
+  assert.strictEqual(l.titleBar, false);
+  assert.deepStrictEqual(Layout.normalize({ statusParts: [] }).statusParts, ['status']);
+  assert.ok(!Layout.canDock('find', 'left') && Layout.canDock('tabs', 'right') && Layout.canDock('status', 'left'));
+  for (const p of Layout.PRESETS()) assert.deepStrictEqual(Layout.normalize(p.toolbars), p.toolbars, p.name);
 });

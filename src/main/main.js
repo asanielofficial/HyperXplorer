@@ -271,6 +271,25 @@ const actions = {
     send('settings', publicSettings());
     send('status', 'History and temporary files deleted.');
   },
+  exportLayout: async ({ name, toolbars }) => {
+    const safe = String(name || 'layout').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60);
+    const r = await dialog.showSaveDialog(win, { defaultPath: safe + '.hxlayout.json', filters: [{ name: 'HyperXplorer layout', extensions: ['json'] }] });
+    if (r.canceled) return '';
+    try {
+      fs.writeFileSync(r.filePath, JSON.stringify({ hyperxplorer: 'layout', version: 1, name: String(name), toolbars: Layout.normalize(toolbars) }, null, 2));
+      return r.filePath;
+    } catch (e) { return { error: e.message }; }
+  },
+  importLayout: async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'HyperXplorer layout', extensions: ['json'] }] });
+    if (r.canceled) return null;
+    try {
+      if (fs.statSync(r.filePaths[0]).size > 200000) throw new Error('That file is too large to be a layout.');
+      const data = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
+      if (data?.hyperxplorer !== 'layout' || typeof data.toolbars !== 'object') throw new Error('That file is not a HyperXplorer layout.');
+      return { name: String(data.name || path.basename(r.filePaths[0]).replace(/\.hxlayout\.json$|\.json$/i, '')).slice(0, 60), toolbars: Layout.normalize(data.toolbars) };
+    } catch (e) { return { error: e.message }; }
+  },
   openProfile: () => shell.openPath(app.getPath('userData')),
   focusPage: () => active()?.view.webContents.focus(),
   focusUI: () => win.webContents.focus(),
@@ -287,8 +306,13 @@ function publicSettings() {
     theme: d.theme, darkMode: d.darkMode, colour: d.colour, home: d.home, search: d.search,
     favorites: d.favorites, history: d.history.slice(0, 200),
     toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
+    presets: cleanPresets(d.presets),
   };
 }
+
+const cleanPresets = (list) => (Array.isArray(list) ? list : [])
+  .filter((p) => p && typeof p.name === 'string' && p.name.trim())
+  .map((p) => ({ name: p.name.trim().slice(0, 60), toolbars: Layout.normalize(p.toolbars) })).slice(0, 50);
 
 const cleanLinks = (list) => list.filter((f) => f && typeof f.url === 'string')
   .map((f) => ({ url: f.url, title: String(f.title || f.url) })).slice(0, 500);
@@ -302,10 +326,11 @@ function saveSettings(patch) {
   if (typeof patch.home === 'string') clean.home = toURL(patch.home, store.data.search) || 'classic://home/';
   if (Array.isArray(patch.favorites)) clean.favorites = cleanLinks(patch.favorites);
   if (Array.isArray(patch.links)) clean.links = cleanLinks(patch.links);
+  if (Array.isArray(patch.presets)) clean.presets = cleanPresets(patch.presets);
   if (patch.toolbars) clean.toolbars = Layout.normalize(patch.toolbars);
   store.set(clean);
   // Redraw built-in pages when something they show has changed.
-  if (Object.keys(clean).some((k) => k !== 'toolbars' && k !== 'links')) {
+  if (Object.keys(clean).some((k) => k !== 'toolbars' && k !== 'links' && k !== 'presets')) {
     for (const t of tabs.values()) if (t.view.webContents.getURL().startsWith('classic:')) t.view.webContents.reload();
   }
   send('settings', publicSettings());
