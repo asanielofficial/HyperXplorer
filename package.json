@@ -1,0 +1,58 @@
+{
+  "name": "hyperxplorer",
+  "productName": "HyperXplorer",
+  "version": "0.1.0",
+  "description": "A Chromium web browser with a classic desktop layout, themed with Classic Look",
+  "main": "src/main/main.js",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/unit.test.js",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.asanielofficial.hyperxplorer",
+    "files": [
+      "src/**/*",
+      "package.json",
+      "LICENSE"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Network",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "publish": null,
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}.${ext}"
+    }
+  },
+  "author": "asanielofficial",
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

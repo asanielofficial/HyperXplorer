@@ -1,0 +1,41 @@
+// The built-in classic:// pages: home and "cannot display".
+const { cssVars } = require('../shared/theme');
+const { ENGINES } = require('../shared/address');
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+function shell(title, theme, body) {
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action https:">
+<title>${esc(title)}</title><style>
+:root{${cssVars(theme)}}
+body{margin:0;background:var(--window);color:var(--text);font:13px Tahoma,Geneva,system-ui,sans-serif}
+header{padding:14px 24px;background:linear-gradient(90deg,var(--title1),var(--title2));color:var(--titleText)}
+h1{margin:0;font-size:20px}main{padding:20px 24px;max-width:640px}
+fieldset{border:1px solid var(--border);padding:12px}a{color:var(--wave)}
+input{font:inherit;background:var(--window);color:var(--text);border:1px solid var(--border);padding:4px;width:70%}
+button{font:inherit;background:var(--face);color:var(--text);border:2px outset var(--light);padding:3px 18px}
+li{margin:3px 0}code{overflow-wrap:anywhere}
+</style></head><body>${body}</body></html>`;
+}
+
+function home(theme, settings) {
+  const engine = ENGINES[settings.search] || ENGINES.duckduckgo;
+  const action = engine.url.split('?')[0];
+  const favs = settings.favorites.slice(0, 20)
+    .filter((f) => /^https?:/i.test(f.url))
+    .map((f) => `<li><a href="${esc(f.url)}">${esc(f.title || f.url)}</a></li>`).join('');
+  return shell('Home', theme, `<header><h1>HyperXplorer</h1></header><main>
+<form action="${esc(action)}" method="get"><fieldset><legend>Search with ${esc(engine.name)}</legend>
+<input name="q" autofocus aria-label="Search"> <button>Search</button></fieldset></form>
+<h3>Favorites</h3>${favs ? `<ul>${favs}</ul>` : '<p>Press Ctrl+D on any page to add it here.</p>'}</main>`);
+}
+
+function error(theme, url, reason) {
+  const retry = /^(https?|file):/i.test(url) ? `<p><a href="${esc(url)}">Try again</a></p>` : '';
+  return shell('Cannot display the page', theme, `<header><h1>The page cannot be displayed</h1></header><main>
+<p><code>${esc(url)}</code></p><p>Error: <b>${esc(reason)}</b></p>
+<ul><li>Check the address for typing mistakes.</li><li>Check your network connection.</li></ul>${retry}</main>`);
+}
+
+module.exports = { home, error };

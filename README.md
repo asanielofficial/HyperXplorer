@@ -1,0 +1,62 @@
+# HyperXplorer
+
+A Chromium (Electron) web browser with a classic desktop layout, themed with
+[Classic Look](https://github.com/asanielofficial/Classic-Look).
+
+## Run
+
+Needs Node.js 22.12 or newer.
+
+```sh
+npm install
+npm start        # the first run downloads Electron
+npm test         # theme and address bar tests
+```
+
+Build installers on the system you are building for:
+
+```sh
+npm run dist     # output in dist/
+```
+
+## Builds on GitHub
+
+The **Build** workflow runs on pushes to `main`, on pull requests and by hand (Actions > Build > Run workflow).
+It tests and builds Windows (setup and portable), macOS (Intel and Apple silicon) and Linux (AppImage).
+Download the results from the run's **Artifacts**.
+
+For a release, set `version` in `package.json` and `package-lock.json` (`npm version 0.2.0 --no-git-tag-version`),
+commit, then push a matching tag such as `v0.2.0`. The files appear on a draft release for you to publish.
+
+The builds are not signed with a paid certificate. Windows SmartScreen will warn (More info > Run anyway).
+On macOS, allow the app under System Settings > Privacy & Security after the first try.
+
+## What is in it
+
+Menu bar, toolbar, address bar, tabs, Favorites and History bars, find in page, zoom, printing, saving,
+downloads, view source, developer tools, and Windows Classic, Luna and Aero in light, dark and seven colors.
+
+**Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
+`examples/plum.json`) in the folder opened by Tools > Open Settings Folder, then restart.
+
+The theming follows `THEMING.md`. `src/shared/themes.json` is a copy of the repository's file, so copy it
+again when you change colors there. The Color tint is a JavaScript port in `src/shared/theme.js`.
+
+## Limits
+
+- No extensions, password manager, sync, private window or saved-session restore.
+- No pop-up blocker beyond a limit of 40 tabs. No ad or tracker blocking.
+- Downloads have no manager; progress shows in the status bar.
+- DRM video (Netflix and similar) will not play in stock Electron.
+- Some sign-in pages, Google's among them, may refuse embedded browsers.
+- There is no automatic update. Update Electron regularly for Chromium security fixes:
+  `npm install --save-dev electron@latest`
+
+## Chromium and Firefox
+
+This build uses Chromium only. Gecko has no supported desktop embedding for an app like this. To get the
+same look on Firefox, the route is a `userChrome.css` theme for Firefox itself, which is a separate project.
+
+## License
+
+GPL-3.0, as Classic Look.
