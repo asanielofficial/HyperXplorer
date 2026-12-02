@@ -58,6 +58,14 @@ Web Store and use "Add to Chrome" there) or from disk (an unpacked folder, or a 
 appear on the **Extensions** bar, which you can move like any other (View > Toolbars) and which hides itself while
 nothing is installed. Extensions do not run in private tabs.
 
+**Upkeep (0.5):**
+- *Resize toolbars:* where bars share a row, drag the boundary between them to set a width (double-click to reset). It is saved with the layout.
+- *Start with:* Internet Options > General chooses your home page, the tabs from last time (private tabs are never kept), or a list of pages.
+- *Downloads:* choose the folder (or ask each time) in Internet Options > General; Tools > Downloads (Ctrl+J) lists them with Open, Show and Cancel.
+- *Import Favorites:* Favorites > Import Favorites... finds Chrome, Edge, Brave, Chromium and Vivaldi bookmarks, and reads Firefox backups or any exported bookmarks HTML file from disk.
+- *Default browser:* Internet Options > General (it also asks once on first run of an installed build). Windows 10 opens its Default apps page for the final choice.
+- *Updates:* installed Windows builds and the Linux AppImage check GitHub Releases, download in the background, and ask to restart. Turn it off in Internet Options.
+
 **Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
 `examples/plum.json`) in the folder opened by Tools > Open Settings Folder, then restart.
 
@@ -75,7 +83,10 @@ again when you change colors there. The Color tint is a JavaScript port in `src/
 - Downloads have no manager; progress shows in the status bar.
 - DRM video (Netflix and similar) will not play in stock Electron.
 - Some sign-in pages, Google's among them, may refuse embedded browsers.
-- There is no automatic update. Update Electron regularly for Chromium security fixes:
+- Self-update works only for the Windows installer and the Linux AppImage (not the portable build, macOS or a source checkout), and only for releases you have *published* (not left as drafts) on GitHub. Windows builds are unsigned, so SmartScreen may warn.
+- Default browser on Linux needs the AppImage to be integrated with the desktop (for example by AppImageLauncher).
+- Firefox bookmarks come from its automatic backups or an export, not directly from its database. Folders are flattened into Favorites.
+- Update Electron regularly for Chromium security fixes:
   `npm install --save-dev electron@latest`
 
 ## Chromium and Firefox

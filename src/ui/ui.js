@@ -143,10 +143,60 @@ function toggleExplorer(mode) {
 
 // ---- preferences ----------------------------------------------------------------
 
+function updateText() {
+  const u = settings.update || {};
+  return { idle: 'Updates: not checked yet.', checking: 'Updates: checking...', current: 'HyperXplorer is up to date.',
+    downloading: `Downloading version ${u.version} (${u.percent || 0}%)...`, ready: `Version ${u.version} is ready. Restart to install it.`,
+    error: `Could not check for updates: ${u.error || ''}`, unsupported: 'This build does not update itself.' }[u.state] || '';
+}
+
+// ---- downloads and importing ---------------------------------------------------------
+
+const size = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
+
+async function downloadsWindow() {
+  if (!(await openOverlay('dialog'))) return;
+  const box = el('div', { className: 'extlist', id: 'downloadlist' });
+  const draw = async () => {
+    const list = await act('downloadList');
+    box.replaceChildren(...(list.length ? list.map((d) => {
+      const state = d.state === 'completed' ? (d.exists ? size(d.received) : 'File moved or deleted') : d.state === 'progressing'
+        ? `${size(d.received)}${d.total ? ' of ' + size(d.total) : ''}` : d.state === 'paused' ? 'Paused' : d.state === 'cancelled' ? 'Cancelled' : 'Failed';
+      const row = el('div', { className: 'row', title: d.url }, el('span', { textContent: `${d.name} - ${state}` }));
+      if (d.state === 'completed' && d.exists) row.append(el('button', { className: 'push', textContent: 'Open', onclick: () => act('downloadOpen', d.id) }));
+      if (d.path) row.append(el('button', { className: 'push', textContent: 'Show', onclick: () => act('downloadShow', d.id) }));
+      if (d.state === 'progressing' || d.state === 'paused') row.append(el('button', { className: 'push', textContent: 'Cancel', onclick: () => act('downloadCancel', d.id) }));
+      return row;
+    }) : [el('div', { className: 'empty', textContent: 'Nothing has been downloaded.' })]));
+  };
+  const timer = setInterval(draw, 800);
+  await draw();
+  const done = () => { clearInterval(timer); closeOverlay(); };
+  dialog('Downloads', el('div', {}, box, el('p', { className: 'note', textContent: 'Saved to ' + settings.downloads.effective })),
+    [['Clear List', async () => { await act('downloadClear'); draw(); }], ['Close', done]]);
+}
+
+async function importFavorites(message = '') {
+  if (!(await openOverlay('dialog'))) return;
+  const sources = await act('importSources');
+  const note = el('p', { id: 'importnote', textContent: message });
+  const run = async (id) => {
+    note.textContent = 'Importing...';
+    const r = await act('importRun', id);
+    importFavorites(!r.ok ? r.error : r.found === undefined ? '' : `Added ${r.added} of ${r.found} bookmarks.`);
+  };
+  const list = el('div', { className: 'extlist' }, ...(sources.length ? sources.map((s) =>
+    el('div', { className: 'row' }, el('span', { textContent: s.label }), el('button', { className: 'push', textContent: 'Import', onclick: () => run(s.id) })))
+    : [el('div', { className: 'empty', textContent: 'No other browsers were found.' })]));
+  dialog('Import Favorites', el('div', {}, el('p', { textContent: 'Bookmarks are added to your Favorites. Ones you already have are skipped.' }), list, note,
+    el('p', { className: 'note', textContent: 'For Firefox or any other browser, export its bookmarks (an HTML file, or a Firefox backup) and choose it with From File.' })),
+  [['From File...', () => run('file')], ['Close', closeOverlay]]);
+}
+
 async function preferences(page = 'themes') {
   if (!(await openOverlay('dialog'))) return;
   const draft = { theme: settings.theme, darkMode: settings.darkMode, colour: settings.colour, home: settings.home, search: settings.search,
-    privacy: JSON.parse(JSON.stringify(settings.privacy)) };
+    privacy: JSON.parse(JSON.stringify(settings.privacy)), downloads: { ...settings.downloads }, startup: { ...settings.startup, pages: [...settings.startup.pages] }, autoUpdate: settings.autoUpdate };
 
   const draw = () => {
     const tabs = el('div', { className: 'tabs' });
@@ -176,6 +226,29 @@ async function preferences(page = 'themes') {
       body.append(
         el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Home page' }), el('div', { className: 'field' }, home)),
         el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Search with' }), search));
+      body.append(radios('Start with', 'startup', [['home', 'My home page'], ['last', 'The tabs from last time'], ['pages', 'These pages']], draft.startup.mode, (v) => { draft.startup.mode = v; }));
+      if (draft.startup.mode === 'pages') {
+        const pages = el('textarea', { rows: 3, spellcheck: false, placeholder: 'One address per line', value: draft.startup.pages.join('\n') });
+        pages.oninput = () => { draft.startup.pages = pages.value.split('\n'); };
+        body.append(el('div', { className: 'setting' }, el('label', { className: 'name', textContent: '' }), el('div', { className: 'field', style: 'height:auto' }, pages)));
+      }
+      const folder = el('input', { value: draft.downloads.dir, placeholder: settings.downloads.effective, spellcheck: false });
+      folder.oninput = () => { draft.downloads.dir = folder.value; };
+      const browse = el('button', { className: 'push', type: 'button', textContent: 'Browse...', onclick: async () => { const d = await act('chooseDownloadDir'); if (d) { draft.downloads.dir = d; draw(); } } });
+      const ask = el('input', { type: 'checkbox', checked: draft.downloads.ask });
+      ask.onchange = () => { draft.downloads.ask = ask.checked; };
+      body.append(el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Downloads' }), el('div', { className: 'field' }, folder), browse),
+        el('label', { className: 'check' }, ask, 'Ask where to save each download'));
+      const def = el('div', { className: 'note', textContent: settings.defaultBrowser ? 'HyperXplorer is your default browser.' : 'HyperXplorer is not your default browser.' });
+      const makeDef = el('button', { className: 'push', type: 'button', id: 'make-default', textContent: 'Make Default', disabled: settings.defaultBrowser });
+      makeDef.onclick = async () => { const r = await act('makeDefault'); def.textContent = r.message; };
+      body.append(el('div', { className: 'setting' }, el('b', { textContent: 'Default' }), def, makeDef));
+      if (settings.updatesSupported) {
+        const auto = el('input', { type: 'checkbox', checked: draft.autoUpdate });
+        auto.onchange = () => { draft.autoUpdate = auto.checked; };
+        body.append(el('label', { className: 'check' }, auto, 'Download and install updates automatically'),
+          el('div', { className: 'note', textContent: updateText() }));
+      }
     } else if (page === 'privacy') {
       const check = (label, key) => {
         const input = el('input', { type: 'checkbox', checked: draft.privacy[key] });
@@ -268,7 +341,8 @@ const commands = {
   newPrivateTab: () => act('newPrivateTab'), newPrivateWindow: () => act('newPrivateWindow'),
   toggleSiteBlocking: () => act('toggleSiteBlocking'), toggleSitePopups: () => act('toggleSitePopups'),
   search: () => act('navigate', engines[settings.search].url.split('/').slice(0, 3).join('/')),
-  customize: () => Toolbars.customize(), extensions: () => extensions(),
+  customize: () => Toolbars.customize(), extensions: () => extensions(), downloads: downloadsWindow, importFavorites: () => importFavorites(),
+  checkUpdates: () => act(settings.update?.state === 'ready' ? 'installUpdate' : 'checkUpdates'),
   findBar: async () => { await closeOverlay(); await Toolbars.showFind(true); await act('focusUI'); $('findtext').focus(); $('findtext').select(); },
 };
 
@@ -292,7 +366,7 @@ const menus = {
     item('Stop', 'stop'), item('Refresh', 'reload', 'F5'), '-',
     item('Zoom In', 'zoomIn', 'Ctrl++'), item('Zoom Out', 'zoomOut', 'Ctrl+-'), item('Actual Size', 'zoomReset', 'Ctrl+0'), '-',
     item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
-  Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
+  Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Import Favorites...', 'importFavorites'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
     ...settings.favorites.slice(0, 25).map((f) => ({ label: f.title, run: () => act('navigate', f.url) }))],
   Tools: () => [item('Delete Browsing History...', 'clearData', 'Ctrl+Shift+Del'), '-',
     { label: 'Block Ads on This Site', checked: !!current()?.site && !current().siteBlockingOff, disabled: !current()?.site, run: () => act('toggleSiteBlocking') },
@@ -300,10 +374,10 @@ const menus = {
     { label: 'Dark Mode', checked: settings.darkMode, run: save({ darkMode: !settings.darkMode }) },
     { label: 'Theme  ▸', run: () => choiceMenu('theme', themeData.themes) },
     { label: 'Color  ▸', run: () => choiceMenu('colour', [{ id: 'default', name: 'Default' }, ...themeData.colours]) },
-    item('Manage Extensions...', 'extensions'),
+    item('Manage Extensions...', 'extensions'), item('Downloads', 'downloads', 'Ctrl+J'),
     { label: 'Open Settings Folder', run: () => act('openProfile') }, '-',
     item('Internet Options...', 'preferences', 'Ctrl+,')],
-  Help: () => [{ label: 'About HyperXplorer', run: about }],
+  Help: () => [...(settings.updatesSupported ? [{ label: settings.update?.state === 'ready' ? `Restart to Install ${settings.update.version}` : 'Check for Updates', run: commands.checkUpdates }, '-'] : []), { label: 'About HyperXplorer', run: about }],
 };
 
 // Menus open under their title, or beside it when the menu bar stands on a side.

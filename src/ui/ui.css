@@ -157,6 +157,9 @@ input[type="radio"]:checked { background: radial-gradient(circle, var(--text) 0 
 .barrow { display: flex; border-bottom: 1px solid var(--shadow); box-shadow: 0 1px var(--edge); margin-bottom: 1px; min-width: 0; }
 .bar { display: flex; align-items: center; gap: 4px; padding: 2px 4px; min-width: 0; margin: 0; flex: 0 1 auto; }
 .bar + .bar { border-left: 1px solid var(--shadow); box-shadow: inset 1px 0 var(--edge); }
+.hsplit { flex: none; width: 5px; cursor: col-resize; border-left: 1px solid var(--shadow); box-shadow: inset 1px 0 var(--edge); touch-action: none; }
+.hsplit:hover, .hsplit.drag { background: var(--shadow); opacity: .5; }
+.locked .hsplit { cursor: default; pointer-events: none; }
 .bar[data-bar="menu"], .bar[data-bar="address"], .bar[data-bar="links"] { flex: 1 1 auto; }
 .bar[data-bar="address"] { flex-basis: 260px; }
 .bar[data-bar="links"] { flex-basis: 160px; }

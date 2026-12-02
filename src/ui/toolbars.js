@@ -29,9 +29,12 @@ const Toolbars = (() => {
     const focused = document.activeElement;
     for (const dock of Layout.DOCKS) {
       const rows = t.docks[dock].map((row) => row.filter((bar) => !off(bar))).filter((row) => row.length);
-      $('dock-' + dock).replaceChildren(...rows.map((row) => el('div', { className: 'barrow' }, ...row.map((bar) => {
+      const side = dock === 'left' || dock === 'right';
+      $('dock-' + dock).replaceChildren(...rows.map((row) => el('div', { className: 'barrow' }, ...row.flatMap((bar, i) => {
         barNode[bar].dataset.dock = dock;
-        return barNode[bar];
+        // A bar the person has sized keeps that width; the others share what is left.
+        barNode[bar].style.flex = !side && row.length > 1 && t.widths[bar] ? `0 0 ${t.widths[bar]}px` : '';
+        return i && !side ? [splitter(row[i - 1], bar), barNode[bar]] : [barNode[bar]];
       }))));
     }
     for (const bar of Object.keys(Layout.BARS)) if (off(bar)) $('parts').append(barNode[bar]);
@@ -43,6 +46,38 @@ const Toolbars = (() => {
     drawButtons();
     drawLinks();
     requestAnimationFrame(reportArea);
+  }
+
+  // The boundary between two bars in a row. Dragging resizes one of them; double-click gives the sizing back to the layout.
+  function splitter(before, after) {
+    const node = el('div', { className: 'hsplit', title: 'Drag to resize (double-click to reset)' });
+    node.onpointerdown = (e) => {
+      if (config().locked || e.button !== 0) return;
+      const a = barNode[before], b = barNode[after];
+      // Whichever bar is the one that stretches soaks up the change, so the other one is the one that gets a width.
+      const stretchy = (n) => n.dataset.bar === 'menu' || n.dataset.bar === 'address' || n.dataset.bar === 'links';
+      const target = stretchy(a) && !stretchy(b) ? b : a;
+      const sign = target === a ? 1 : -1;
+      const start = target.getBoundingClientRect().width, x0 = e.clientX;
+      node.setPointerCapture(e.pointerId);
+      node.classList.add('drag');
+      let width = start;
+      node.onpointermove = (m) => {
+        width = Math.max(40, Math.round(start + sign * (m.clientX - x0)));
+        target.style.flex = `0 0 ${width}px`;
+      };
+      node.onpointerup = node.onpointercancel = () => {
+        node.onpointermove = node.onpointerup = node.onpointercancel = null;
+        node.classList.remove('drag');
+        if (width !== start) change({ widths: { ...config().widths, [target.dataset.bar]: width } });
+      };
+    };
+    node.ondblclick = () => {
+      const widths = { ...config().widths };
+      delete widths[before]; delete widths[after];
+      change({ widths });
+    };
+    return node;
   }
 
   const icon = (id) => ICONS[id] || ICONS.page;
@@ -283,11 +318,12 @@ const Toolbars = (() => {
       if (!Layout.canDock(bar, dock)) continue;
       const side = dock === 'left' || dock === 'right';
       const rows = [...$('dock-' + dock).children];
+      const barsOf = (r) => [...r.children].filter((n) => n.classList.contains('bar'));
       for (let r = 0; r < rows.length; r++) {
         const box = rows[r].getBoundingClientRect();
         if (!inside(box, x, y)) continue;
         // Rows on screen leave out hidden bars, so find the real row through one of its bars.
-        const first = rows[r].children[0].dataset.bar;
+        const first = barsOf(rows[r])[0].dataset.bar;
         const row = Layout.find(t, first).row;
         const across = side ? (x - box.left) / box.width : (y - box.top) / box.height;
         if (across < 0.25 || across > 0.75) {
@@ -298,7 +334,7 @@ const Toolbars = (() => {
             : { left: box.left, top: (after ? box.bottom : box.top) - 2, width: box.width, height: 4 };
           return { target: { dock, row: row + at, newRow: true }, mark };
         }
-        const bars = [...rows[r].children];
+        const bars = barsOf(rows[r]);
         let n = bars.findIndex((node) => {
           const b = node.getBoundingClientRect();
           return side ? y < b.top + b.height / 2 : x < b.left + b.width / 2;

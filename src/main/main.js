@@ -9,6 +9,9 @@ const Layout = require('../shared/layout');
 const Privacy = require('../shared/privacy');
 const { Blocking } = require('./blocking');
 const { Extensions } = require('./extensions');
+const { Downloads } = require('./downloads');
+const { Updates, isDefault, makeDefault } = require('./upkeep');
+const Bookmarks = require('./bookmarks');
 const { toURL, ENGINES } = require('../shared/address');
 
 app.setName('HyperXplorer');
@@ -21,7 +24,7 @@ const MAX_TABS = 40;
 const WEB = 'persist:web'; // normal tabs; 'private' has no persist: prefix, so it lives in memory only
 const PRIVATE = 'private';
 const GESTURE_MS = 2000;
-let store, blocking, extensions, themeData, themeError = '';
+let store, blocking, extensions, downloads, updates, restored = false, themeData, themeError = '';
 const windows = new Map(); // UI webContents id -> window state { win, tabs, activeId, area, frozen, htmlFullscreen, private }
 const owners = new Map(); // tab webContents id -> window state
 let lastFocused = null;
@@ -61,8 +64,24 @@ function tabState(t) {
   };
 }
 
+// The tabs open now, kept for "start with the tabs from last time". Private tabs are never kept.
+function saveSession() {
+  if (!store) return;
+  const urls = [];
+  for (const w of windows.values()) {
+    if (w.private || !live(w)) continue;
+    for (const t of w.tabs.values()) {
+      const u = t.private || t.view.webContents.isDestroyed() ? '' : t.view.webContents.getURL();
+      if (/^(https?|file):/i.test(u)) urls.push(u);
+    }
+  }
+  if (urls.length && JSON.stringify(urls) !== JSON.stringify(store.data.session)) store.set({ session: urls.slice(0, MAX_TABS) });
+}
+
 function update(w) {
   if (!live(w)) return;
+  clearTimeout(update.timer);
+  update.timer = setTimeout(saveSession, 1500);
   const list = [...w.tabs.values()].filter((t) => !t.view.webContents.isDestroyed()).map(tabState);
   send(w, 'tabs', { tabs: list, activeId: w.activeId, private: w.private });
   const t = list.find((x) => x.id === w.activeId);
@@ -343,6 +362,36 @@ const actions = {
       return { name: String(data.name || path.basename(r.filePaths[0]).replace(/\.hxlayout\.json$|\.json$/i, '')).slice(0, 60), toolbars: Layout.normalize(data.toolbars) };
     } catch (e) { return { error: e.message }; }
   },
+  downloadList: () => downloads.list(),
+  downloadOpen: (_w, id) => downloads.open(id),
+  downloadShow: (_w, id) => downloads.show(id),
+  downloadCancel: (_w, id) => downloads.cancel(id),
+  downloadClear: () => downloads.clear(),
+  chooseDownloadDir: async (w) => {
+    const r = await dialog.showOpenDialog(w.win, { properties: ['openDirectory', 'createDirectory'], defaultPath: downloads.dir });
+    return r.canceled ? '' : r.filePaths[0];
+  },
+  importSources: () => Bookmarks.detect().map(({ id, label }) => ({ id, label })),
+  importRun: async (w, id) => {
+    try {
+      let file = id;
+      if (id === 'file') {
+        const r = await dialog.showOpenDialog(w.win, { properties: ['openFile'], title: 'Choose a bookmarks file',
+          filters: [{ name: 'Bookmarks', extensions: ['html', 'htm', 'json', 'jsonlz4'] }, { name: 'All files', extensions: ['*'] }] });
+        if (r.canceled || !r.filePaths[0]) return { ok: true, added: 0 };
+        file = r.filePaths[0];
+      } else if (!Bookmarks.detect().some((x) => x.id === id)) throw new Error('Unknown source');
+      const found = Bookmarks.parseFile(file);
+      const have = new Set(store.data.favorites.map((f) => f.url));
+      const fresh = found.filter((f, i) => !have.has(f.url) && found.findIndex((g) => g.url === f.url) === i);
+      store.set({ favorites: cleanLinks([...store.data.favorites, ...fresh]) });
+      sendAll('settings', publicSettings());
+      return { ok: true, added: Math.min(fresh.length, 500 - store.data.favorites.length + fresh.length), found: found.length };
+    } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 200) }; }
+  },
+  makeDefault: async () => { const r = await makeDefault(); sendAll('settings', publicSettings()); return r; },
+  checkUpdates: () => { updates.check(); },
+  installUpdate: () => { updates.install(); },
   extensionList: () => extensions?.list() || [],
   extensionAdd: async (w, kind) => {
     try {
@@ -386,6 +435,20 @@ const cleanPresets = (list) => (Array.isArray(list) ? list : [])
   .filter((p) => p && typeof p.name === 'string' && p.name.trim())
   .map((p) => ({ name: p.name.trim().slice(0, 60), toolbars: Layout.normalize(p.toolbars) })).slice(0, 50);
 
+const startup = () => {
+  const s = store.data.startup || {};
+  return { mode: ['home', 'last', 'pages'].includes(s.mode) ? s.mode : 'home', pages: Array.isArray(s.pages) ? s.pages.filter((u) => typeof u === 'string').slice(0, 10) : [] };
+};
+
+// The pages a new window opens with.
+function startupURLs(first) {
+  const s = startup();
+  if (!first || s.mode === 'home') return [store.data.home];
+  if (s.mode === 'last') return store.data.session?.length ? store.data.session : [store.data.home];
+  const pages = s.pages.map((u) => toURL(u, store.data.search)).filter(Boolean);
+  return pages.length ? pages : [store.data.home];
+}
+
 const cleanLinks = (list) => list.filter((f) => f && typeof f.url === 'string')
   .map((f) => ({ url: f.url, title: String(f.title || f.url) })).slice(0, 500);
 
@@ -395,7 +458,9 @@ function publicSettings() {
     theme: d.theme, darkMode: d.darkMode, colour: d.colour, home: d.home, search: d.search,
     favorites: d.favorites, history: d.history.slice(0, 200),
     toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
-    presets: cleanPresets(d.presets), privacy: privacy(), extensionCount: extensions ? extensions.all.length : 0, filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
+    presets: cleanPresets(d.presets), privacy: privacy(), extensionCount: extensions ? extensions.all.length : 0,
+    downloads: { dir: downloads.settings.dir, ask: downloads.settings.ask, effective: downloads.dir },
+    startup: startup(), autoUpdate: d.autoUpdate !== false, update: updates.info, updatesSupported: updates.supported, defaultBrowser: isDefault(), filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
   };
 }
 
@@ -409,6 +474,15 @@ function saveSettings(_w, patch) {
   if (Array.isArray(patch.favorites)) clean.favorites = cleanLinks(patch.favorites);
   if (Array.isArray(patch.links)) clean.links = cleanLinks(patch.links);
   if (Array.isArray(patch.presets)) clean.presets = cleanPresets(patch.presets);
+  if (patch.downloads && typeof patch.downloads === 'object') {
+    clean.downloads = { dir: typeof patch.downloads.dir === 'string' ? patch.downloads.dir.slice(0, 500) : '', ask: !!patch.downloads.ask };
+  }
+  if (patch.startup && typeof patch.startup === 'object') {
+    const pages = Array.isArray(patch.startup.pages) ? patch.startup.pages : String(patch.startup.pages || '').split('\n');
+    clean.startup = { mode: ['home', 'last', 'pages'].includes(patch.startup.mode) ? patch.startup.mode : 'home',
+      pages: pages.map((u) => String(u).trim()).filter(Boolean).slice(0, 10) };
+  }
+  if (typeof patch.autoUpdate === 'boolean') clean.autoUpdate = patch.autoUpdate;
   if (patch.toolbars) clean.toolbars = Layout.normalize(patch.toolbars);
   let lists = false;
   if (patch.privacy) {
@@ -418,7 +492,7 @@ function saveSettings(_w, patch) {
   }
   store.set(clean);
   // Redraw built-in pages when something they show has changed.
-  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy'].includes(k))) {
+  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy', 'downloads', 'startup', 'autoUpdate'].includes(k))) {
     for (const w of windows.values()) for (const t of w.tabs.values()) if (t.view.webContents.getURL().startsWith('classic:')) t.view.webContents.reload();
   }
   sendAll('settings', publicSettings());
@@ -439,7 +513,7 @@ function onKey(w, event, input) {
   else if (mod && key === 'tab') command = 'nextTab';
   else if (mod) {
     command = {
-      t: 'newTab', w: 'closeTab', l: 'focusAddress', d: 'addFavorite', f: 'findBar', h: 'showHistory', i: 'showFavorites',
+      t: 'newTab', w: 'closeTab', l: 'focusAddress', d: 'addFavorite', f: 'findBar', h: 'showHistory', j: 'downloads', i: 'showFavorites',
       o: 'openFile', s: 'savePage', p: 'print', r: input.shift ? 'hardReload' : 'reload', u: 'viewSource', ',': 'preferences',
       '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', 0: 'zoomReset',
     }[key];
@@ -481,6 +555,7 @@ function setupSession(ses) {
   ses.on('will-download', (_e, item, wc) => {
     const w = owners.get(wc?.id) || lastFocused;
     const name = item.getFilename();
+    downloads.track(item, { private: ses === session.fromPartition(PRIVATE) });
     send(w, 'status', `Downloading ${name}...`);
     item.on('updated', () => {
       const total = item.getTotalBytes();
@@ -516,6 +591,7 @@ function createWindow({ private: isPrivate = false } = {}) {
   win.on('resize', () => { if (w.htmlFullscreen) layout(w); });
   win.on('close', () => {
     if (!isPrivate && !win.isMaximized() && !win.isFullScreen()) store.set({ bounds: win.getBounds() });
+    if (!isPrivate && [...windows.values()].filter((x) => !x.private && live(x)).length <= 1) saveSession();
     store.flush();
   });
   win.on('closed', () => {
@@ -551,7 +627,14 @@ else {
   });
 
   handle('init', (w) => {
-    if (!w.tabs.size) createTab(w, { url: (!w.private && startURL(process.argv)) || store.data.home });
+    if (!w.tabs.size) {
+      const first = !w.private && !restored;
+      if (first) restored = true;
+      const urls = w.private ? [store.data.home] : startupURLs(first);
+      const asked = !w.private && first ? startURL(process.argv) : '';
+      urls.forEach((url, i) => createTab(w, { url, background: i > 0 }));
+      if (asked) createTab(w, { url: asked });
+    }
     else update(w);
     return { settings: publicSettings(), themeData, themeError, engines: ENGINES, platform: process.platform, maximized: w.win.isMaximized(),
       private: w.private, versions: { app: app.getVersion(), chromium: process.versions.chrome } };
@@ -576,6 +659,16 @@ else {
 
   app.whenReady().then(() => {
     store = new Store(app.getPath('userData'));
+    downloads = new Downloads(store, () => {});
+    let told = '';
+    updates = new Updates(async () => {
+      sendAll('settings', publicSettings());
+      if (updates.info.state !== 'ready' || told === updates.info.version || !live(lastFocused)) return;
+      told = updates.info.version;
+      const r = await dialog.showMessageBox(lastFocused.win, { type: 'info', buttons: ['Restart Now', 'Later'], defaultId: 0, cancelId: 1,
+        message: `HyperXplorer ${updates.info.version} is ready`, detail: 'Restart to finish updating. It also installs when you next close the browser.' });
+      if (r.response === 0) updates.install();
+    });
     loadThemes();
     blocking = new Blocking({
       dir: app.getPath('userData'),
@@ -620,8 +713,20 @@ else {
     extensions.start().catch((e) => console.error(e));
     createWindow();
     setTimeout(() => blocking.rebuild(), 1500);
+    updates.start();
+    const checkUpdates = () => { if (store.data.autoUpdate !== false) updates.check(); };
+    setTimeout(checkUpdates, 8000);
+    setInterval(checkUpdates, 6 * 3600 * 1000).unref();
+    // Offer to become the default browser (installed builds only), unless the person said not to ask.
+    if (app.isPackaged && store.data.askDefault !== false) setTimeout(async () => {
+      if (isDefault() || !live(lastFocused)) return;
+      const r = await dialog.showMessageBox(lastFocused.win, { type: 'question', buttons: ['Make Default', 'Not Now'], defaultId: 0, cancelId: 1,
+        message: 'Make HyperXplorer your default browser?', checkboxLabel: "Don't ask again" });
+      if (r.checkboxChecked) store.set({ askDefault: false });
+      if (r.response === 0) { await makeDefault(); sendAll('settings', publicSettings()); }
+    }, 4000);
     app.on('activate', () => { if (!windows.size) createWindow(); });
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', () => store?.flush());
+  app.on('before-quit', () => { saveSession(); store?.flush(); });
 }

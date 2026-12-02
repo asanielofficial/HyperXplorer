@@ -44,6 +44,7 @@
     labels: 'selective',
     titleBar: true,
     panel: { side: 'left', width: 230 },
+    widths: {},
     statusParts: ['status', 'progress', 'blocked', 'zoom', 'zone'],
     buttons: ['back', 'forward', 'stop', 'reload', 'home', SEPARATOR, 'search', 'favorites', 'history', SEPARATOR, 'shield', 'print'],
   };
@@ -79,6 +80,12 @@
       if (SIDES.includes(source.panel.side)) out.panel.side = source.panel.side;
       const w = Number(source.panel.width);
       if (Number.isFinite(w)) out.panel.width = Math.max(120, Math.min(800, Math.round(w)));
+    }
+    if (source.widths && typeof source.widths === 'object') {
+      for (const bar of Object.keys(BARS)) {
+        const w = Number(source.widths[bar]);
+        if (Number.isFinite(w)) out.widths[bar] = Math.max(40, Math.min(2400, Math.round(w)));
+      }
     }
     if (Array.isArray(source.statusParts)) {
       const parts = source.statusParts.filter((p, i, all) => Object.hasOwn(PARTS, p) && all.indexOf(p) === i);

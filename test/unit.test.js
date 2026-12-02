@@ -97,3 +97,23 @@ test('privacy: settings, sites and lists', () => {
   assert.deepStrictEqual(Privacy.toggle(['a.com'], 'a.com'), []);
   assert.strictEqual(Privacy.DEFAULT.allowSites.length, 0);
 });
+
+test('bookmark files from Chrome, Firefox and HTML exports are read', () => {
+  const B = require('../src/main/bookmarks');
+  const chrome = Buffer.from(JSON.stringify({ roots: { bookmark_bar: { children: [{ type: 'url', name: 'A', url: 'https://a.com' }, { type: 'folder', children: [{ type: 'url', name: 'B', url: 'https://b.com' }, { type: 'url', name: 'js', url: 'javascript:1' }] }] } } }));
+  assert.deepEqual(B.parse(chrome).map((x) => x.url), ['https://a.com', 'https://b.com']);
+  const firefox = Buffer.from(JSON.stringify({ children: [{ uri: 'https://f.com', title: 'F' }, { uri: 'place:sort=1', title: 'x' }] }));
+  assert.deepEqual(B.parse(firefox), [{ title: 'F', url: 'https://f.com' }]);
+  assert.deepEqual(B.parse(Buffer.from('<DT><A HREF="https://x.org/?a=1&amp;b=2">X &amp; Y</A>')), [{ title: 'X & Y', url: 'https://x.org/?a=1&b=2' }]);
+  const raw = Buffer.from('{"children":[{"uri":"https://z.com","title":"Z"}]}');
+  const head = Buffer.alloc(12); head.write('mozLz40\0'); head.writeUInt32LE(raw.length, 8);
+  assert.deepEqual(B.parse(Buffer.concat([head, Buffer.from([0xf0, raw.length - 15]), raw])), [{ title: 'Z', url: 'https://z.com' }]);
+  assert.equal(B.lz4(Buffer.from([(3 << 4) | 5, 97, 98, 99, 3, 0]), 12).toString(), 'abcabcabcabc');
+  assert.throws(() => B.parse(Buffer.from('hello')));
+});
+
+test('bar widths are kept only for real bars and in range', () => {
+  const out = Layout.normalize({ widths: { address: 300.4, tabs: 5, nope: 100, links: 'x' } });
+  assert.deepEqual(out.widths, { address: 300, tabs: 40 });
+  assert.deepEqual(Layout.normalize({}).widths, {});
+});
