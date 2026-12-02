@@ -8,6 +8,7 @@ const Theme = require('../shared/theme');
 const Layout = require('../shared/layout');
 const Privacy = require('../shared/privacy');
 const { Blocking } = require('./blocking');
+const { Extensions } = require('./extensions');
 const { toURL, ENGINES } = require('../shared/address');
 
 app.setName('HyperXplorer');
@@ -20,7 +21,7 @@ const MAX_TABS = 40;
 const WEB = 'persist:web'; // normal tabs; 'private' has no persist: prefix, so it lives in memory only
 const PRIVATE = 'private';
 const GESTURE_MS = 2000;
-let store, blocking, themeData, themeError = '';
+let store, blocking, extensions, themeData, themeError = '';
 const windows = new Map(); // UI webContents id -> window state { win, tabs, activeId, area, frozen, htmlFullscreen, private }
 const owners = new Map(); // tab webContents id -> window state
 let lastFocused = null;
@@ -65,6 +66,10 @@ function update(w) {
   const list = [...w.tabs.values()].filter((t) => !t.view.webContents.isDestroyed()).map(tabState);
   send(w, 'tabs', { tabs: list, activeId: w.activeId, private: w.private });
   const t = list.find((x) => x.id === w.activeId);
+  if (extensions && !w.private && w.activeId !== w.told) {
+    const active = w.tabs.get(w.activeId);
+    if (active && !active.private && !active.view.webContents.isDestroyed()) { w.told = w.activeId; extensions.chrome.selectTab(active.view.webContents); }
+  }
   if (t) w.win.setTitle(`${t.title} - HyperXplorer${t.private ? ' [InPrivate]' : ''}`);
 }
 
@@ -179,6 +184,7 @@ function createTab(w, { url, options, background, private: priv } = {}) {
   owners.set(t.id, w);
   w.win.contentView.addChildView(view);
   wire(w, t);
+  if (extensions && !isPrivate) extensions.chrome.addTab(view.webContents, w.win);
   if (!background || w.activeId === null) w.activeId = t.id;
   layout(w);
   if (url) view.webContents.loadURL(url).catch(() => {});
@@ -192,6 +198,7 @@ function removeTab(w, id) {
   const index = [...w.tabs.keys()].indexOf(id);
   w.tabs.delete(id);
   owners.delete(id);
+  if (extensions && !t.private && !t.view.webContents.isDestroyed()) extensions.chrome.removeTab(t.view.webContents);
   if (t.private && privateTabCount() === 0) forgetPrivate();
   if (!live(w)) return;
   w.win.contentView.removeChildView(t.view);
@@ -336,6 +343,20 @@ const actions = {
       return { name: String(data.name || path.basename(r.filePaths[0]).replace(/\.hxlayout\.json$|\.json$/i, '')).slice(0, 60), toolbars: Layout.normalize(data.toolbars) };
     } catch (e) { return { error: e.message }; }
   },
+  extensionList: () => extensions?.list() || [],
+  extensionAdd: async (w, kind) => {
+    try {
+      if (kind === 'folder' || kind === 'zip') {
+        const r = await dialog.showOpenDialog(w.win, kind === 'folder' ? { properties: ['openDirectory'], title: 'Choose an unpacked extension folder' }
+          : { properties: ['openFile'], filters: [{ name: 'Extension archive', extensions: ['zip'] }] });
+        if (r.canceled || !r.filePaths[0]) return { ok: true };
+        return { ok: true, name: await extensions.addLocal(r.filePaths[0]) };
+      }
+      return { ok: true, name: await extensions.addStore(kind) };
+    } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 300) }; }
+  },
+  extensionRemove: async (_w, id) => { if (typeof id === 'string') await extensions?.remove(id); },
+  extensionStore: (w) => createTab(w, { url: 'https://chromewebstore.google.com/' }) && undefined,
   openProfile: () => shell.openPath(app.getPath('userData')),
   focusPage: (w) => wcOf(w)?.focus(),
   focusUI: (w) => w.win.webContents.focus(),
@@ -374,7 +395,7 @@ function publicSettings() {
     theme: d.theme, darkMode: d.darkMode, colour: d.colour, home: d.home, search: d.search,
     favorites: d.favorites, history: d.history.slice(0, 200),
     toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
-    presets: cleanPresets(d.presets), privacy: privacy(), filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
+    presets: cleanPresets(d.presets), privacy: privacy(), extensionCount: extensions ? extensions.all.length : 0, filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
   };
 }
 
@@ -478,7 +499,7 @@ function createWindow({ private: isPrivate = false } = {}) {
   const win = new BrowserWindow({
     width: b.width, height: b.height, ...(onScreen ? { x: b.x, y: b.y } : offset),
     minWidth: 640, minHeight: 420, frame: false, show: false, title: isPrivate ? 'HyperXplorer [InPrivate]' : 'HyperXplorer',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, fs.existsSync(path.join(__dirname, 'preload.bundle.js')) ? 'preload.bundle.js' : 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   const w = { win, tabs: new Map(), activeId: null, area: { x: 0, y: 0, width: 0, height: 0 }, frozen: false, htmlFullscreen: false, private: isPrivate };
   windows.set(win.webContents.id, w);
@@ -575,6 +596,28 @@ else {
       },
     });
     for (const name of [WEB, PRIVATE]) setupSession(session.fromPartition(name));
+    extensions = new Extensions({
+      dir: app.getPath('userData'), session: session.fromPartition(WEB),
+      onChange: () => sendAll('settings', publicSettings()),
+      approve: async (d) => {
+        const r = await dialog.showMessageBox(lastFocused?.win, {
+          type: 'question', buttons: ['Add extension', 'Cancel'], defaultId: 1, cancelId: 1,
+          message: `Add "${d.localizedName}"?`, detail: 'Extensions can read and change the pages you visit. Only add ones you trust. They do not run in private tabs.',
+        });
+        return r.response === 0;
+      },
+      tabs: {
+        createTab: async (details) => {
+          const w = [...windows.values()].find((x) => !x.private && live(x) && x === lastFocused) || [...windows.values()].find((x) => !x.private && live(x));
+          if (!w) throw new Error('No window');
+          const t = createTab(w, { url: details.url, background: details.active === false });
+          return [t.view.webContents, w.win];
+        },
+        selectTab: (wc) => { const w = owners.get(wc.id); if (w) selectTab(w, wc.id); },
+        removeTab: (wc) => { const w = owners.get(wc.id); if (w) removeTab(w, wc.id); },
+      },
+    });
+    extensions.start().catch((e) => console.error(e));
     createWindow();
     setTimeout(() => blocking.rebuild(), 1500);
     app.on('activate', () => { if (!windows.size) createWindow(); });

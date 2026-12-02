@@ -49,7 +49,7 @@ test('layout: damaged settings become a usable layout', () => {
   assert.deepStrictEqual(Layout.normalize(null), Layout.defaults());
   const l = Layout.normalize({ docks: { top: [['buttons', 'buttons', 'nope']], left: [['address', 'links']] }, hidden: ['menu', 'links'], buttons: ['back', 'back', '|', '|', 'x'] });
   assert.deepStrictEqual(l.docks.left, [['links']]);
-  assert.deepStrictEqual(l.docks.top, [['buttons'], ['menu'], ['address'], ['tabs']]);
+  assert.deepStrictEqual(l.docks.top, [['buttons'], ['menu'], ['address'], ['extensions'], ['tabs']]);
   assert.deepStrictEqual(l.docks.bottom, [['find'], ['status']]);
   assert.deepStrictEqual(l.hidden, ['links']);
   assert.deepStrictEqual(l.buttons, ['back', '|', '|']);
@@ -58,13 +58,13 @@ test('layout: damaged settings become a usable layout', () => {
 test('layout: moving, sharing rows and docking', () => {
   const start = Layout.defaults();
   const shared = Layout.move(start, 'address', { dock: 'top', row: 1, index: 1 });
-  assert.deepStrictEqual(shared.docks.top, [['menu'], ['buttons', 'address'], ['links'], ['tabs']]);
+  assert.deepStrictEqual(shared.docks.top, [['menu'], ['buttons', 'address'], ['extensions'], ['links'], ['tabs']]);
   const swapped = Layout.move(shared, 'buttons', { dock: 'top', row: 1, index: 2 });
   assert.deepStrictEqual(swapped.docks.top[1], ['address', 'buttons']);
   const side = Layout.move(start, 'buttons', { dock: 'left', row: 0, newRow: true });
   assert.deepStrictEqual(side.docks.left, [['buttons']]);
   const down = Layout.move(start, 'menu', { dock: 'top', row: 2, newRow: true });
-  assert.deepStrictEqual(down.docks.top, [['buttons'], ['menu'], ['address'], ['links'], ['tabs']]);
+  assert.deepStrictEqual(down.docks.top, [['buttons'], ['menu'], ['address', 'extensions'], ['links'], ['tabs']]);
   assert.strictEqual(Layout.move(start, 'address', { dock: 'left' }), start);
   assert.deepStrictEqual(start, Layout.defaults());
 });

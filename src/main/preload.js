@@ -1,6 +1,9 @@
 // The only bridge into the toolbar UI. Web pages never get this file.
 const { contextBridge, ipcRenderer } = require('electron');
 
+// Draws the extension buttons. Only works in the bundled copy of this file (npm run bundle); without it the toolbars still run.
+try { require('electron-chrome-extensions/browser-action').injectBrowserAction(); } catch { /* not bundled */ }
+
 const events = ['tabs', 'settings', 'status', 'hover', 'found', 'command', 'context-menu', 'page-focus', 'maximized', 'window-focus'];
 const invoke = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
 

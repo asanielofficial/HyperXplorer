@@ -1,5 +1,5 @@
 /* global $, el, settings, state, explorerMode, current, act, browser, ICONS, Layout, commands, showMenu,
-   openOverlay, closeOverlay, dialog, setStatus, reportArea, overlayKind */
+   openOverlay, closeOverlay, dialog, setStatus, reportArea, overlayKind, privateWindow */
 // Movable toolbars: arranging, dragging, customizing and the Links bar.
 const Toolbars = (() => {
   const barNode = {};
@@ -25,7 +25,7 @@ const Toolbars = (() => {
     document.body.classList.toggle('no-titlebar', !t.titleBar);
     document.body.dataset.panel = t.panel.side;
     $('explorer').style.width = t.panel.width + 'px';
-    const off = (bar) => t.hidden.includes(bar) || (bar === 'find' && !findOpen);
+    const off = (bar) => t.hidden.includes(bar) || (bar === 'find' && !findOpen) || (bar === 'extensions' && (!settings.extensionCount || privateWindow));
     const focused = document.activeElement;
     for (const dock of Layout.DOCKS) {
       const rows = t.docks[dock].map((row) => row.filter((bar) => !off(bar))).filter((row) => row.length);

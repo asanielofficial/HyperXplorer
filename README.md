@@ -53,6 +53,11 @@ Ads, trackers and (optionally) cookie banners are blocked using filter lists, wh
 refresh every three days. The shield button turns blocking off for one site; Tools > Allow Pop-ups from This Site
 does the same for pop-ups. Tools > Internet Options > Privacy changes the lists and the site exceptions.
 
+**Extensions (0.4):** Tools > Manage Extensions... installs from the Chrome Web Store (paste its address, or press
+Web Store and use "Add to Chrome" there) or from disk (an unpacked folder, or a `.zip` of one). Extension buttons
+appear on the **Extensions** bar, which you can move like any other (View > Toolbars) and which hides itself while
+nothing is installed. Extensions do not run in private tabs.
+
 **Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
 `examples/plum.json`) in the folder opened by Tools > Open Settings Folder, then restart.
 
@@ -61,7 +66,10 @@ again when you change colors there. The Color tint is a JavaScript port in `src/
 
 ## Limits
 
-- No extensions, password manager, sync or saved-session restore.
+- No password manager, sync or saved-session restore.
+- Extensions: Electron supports only part of the Chrome extension API. **uBlock Origin itself does not work here**
+  (it loads but blocks nothing, so it is not offered); the built-in filter lists do that job. Simple extensions such as
+  Dark Reader work. Others may not, and `.crx` files are not accepted (use the Web Store or an unpacked folder/.zip).
 - Ad blocking uses downloaded filter lists, not uBlock Origin itself. It is not as thorough (no YouTube ad handling, for example).
 - The pop-up blocker allows a pop-up only if you clicked or pressed a key within the last two seconds.
 - Downloads have no manager; progress shows in the status bar.

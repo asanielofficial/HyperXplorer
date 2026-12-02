@@ -218,6 +218,34 @@ async function preferences(page = 'themes') {
   draw();
 }
 
+// ---- extensions -------------------------------------------------------------------
+
+async function extensions(message = '') {
+  if (!(await openOverlay('dialog'))) return;
+  const list = await act('extensionList');
+  const note = el('p', { textContent: message });
+  const busy = async (job) => {
+    note.textContent = 'Working...';
+    const r = await job();
+    if (r && !r.ok) return extensions(r.error);
+    extensions(r?.name ? `Added ${r.name}.` : '');
+  };
+  const rows = list.map((x) => {
+    const remove = el('button', { className: 'push', textContent: 'Remove' });
+    remove.onclick = () => busy(async () => { await act('extensionRemove', x.id); return { ok: true }; });
+    return el('div', { className: 'row', title: x.description }, el('span', { textContent: `${x.name} ${x.version}` }), remove);
+  });
+  const box = el('div', { className: 'extlist' }, ...(rows.length ? rows : [el('div', { className: 'empty', textContent: 'No extensions are installed.' })]));
+  const id = el('input', { placeholder: 'Chrome Web Store address', spellcheck: false });
+  const install = el('button', { className: 'push', textContent: 'Install', onclick: () => busy(() => act('extensionAdd', id.value)) });
+  dialog('Manage Extensions', el('div', {}, box, note,
+    el('p', { textContent: 'Extensions can read and change the pages you visit, so only add ones you trust. They do not run in private tabs.' }),
+    el('div', { className: 'field' }, id), el('p', {}, install),
+    el('p', { textContent: 'Or add one from disk (an unpacked folder, or a .zip of one):' })),
+  [['Add Folder...', () => busy(() => act('extensionAdd', 'folder'))], ['Add .zip...', () => busy(() => act('extensionAdd', 'zip'))],
+    ['Web Store', async () => { await closeOverlay(); act('extensionStore'); }], ['Close', closeOverlay]]);
+}
+
 async function about() {
   if (!(await openOverlay('dialog'))) return;
   dialog('About HyperXplorer', el('div', {},
@@ -240,7 +268,7 @@ const commands = {
   newPrivateTab: () => act('newPrivateTab'), newPrivateWindow: () => act('newPrivateWindow'),
   toggleSiteBlocking: () => act('toggleSiteBlocking'), toggleSitePopups: () => act('toggleSitePopups'),
   search: () => act('navigate', engines[settings.search].url.split('/').slice(0, 3).join('/')),
-  customize: () => Toolbars.customize(),
+  customize: () => Toolbars.customize(), extensions: () => extensions(),
   findBar: async () => { await closeOverlay(); await Toolbars.showFind(true); await act('focusUI'); $('findtext').focus(); $('findtext').select(); },
 };
 
@@ -272,6 +300,7 @@ const menus = {
     { label: 'Dark Mode', checked: settings.darkMode, run: save({ darkMode: !settings.darkMode }) },
     { label: 'Theme  ▸', run: () => choiceMenu('theme', themeData.themes) },
     { label: 'Color  ▸', run: () => choiceMenu('colour', [{ id: 'default', name: 'Default' }, ...themeData.colours]) },
+    item('Manage Extensions...', 'extensions'),
     { label: 'Open Settings Folder', run: () => act('openProfile') }, '-',
     item('Internet Options...', 'preferences', 'Ctrl+,')],
   Help: () => [{ label: 'About HyperXplorer', run: about }],

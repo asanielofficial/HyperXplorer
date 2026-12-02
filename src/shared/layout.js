@@ -3,7 +3,7 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Layout = factory();
 })(this, function () {
-  const BARS = { menu: 'Menu Bar', buttons: 'Standard Buttons', address: 'Address Bar', links: 'Links', tabs: 'Tab Bar', find: 'Find Bar', status: 'Status Bar' };
+  const BARS = { menu: 'Menu Bar', buttons: 'Standard Buttons', address: 'Address Bar', links: 'Links', extensions: 'Extensions', tabs: 'Tab Bar', find: 'Find Bar', status: 'Status Bar' };
   const PARTS = { status: 'Message', progress: 'Progress', blocked: 'Blocked Count', zoom: 'Zoom', zone: 'Security Zone' };
   // Where a bar goes when a saved layout does not mention it.
   const HOME = { tabs: 'top', find: 'bottom', status: 'bottom' };
@@ -37,7 +37,7 @@
   const SEPARATOR = '|';
 
   const DEFAULT = {
-    docks: { top: [['menu'], ['buttons'], ['address'], ['links'], ['tabs']], bottom: [['find'], ['status']], left: [], right: [] },
+    docks: { top: [['menu'], ['buttons'], ['address', 'extensions'], ['links'], ['tabs']], bottom: [['find'], ['status']], left: [], right: [] },
     hidden: [],
     locked: false,
     iconSize: 'large',
@@ -130,7 +130,7 @@
   const PRESETS = () => {
     const compact = defaults();
     Object.assign(compact, { iconSize: 'small', labels: 'none', hidden: ['links'] });
-    compact.docks.top = [['menu', 'tabs'], ['buttons', 'address'], ['links']];
+    compact.docks.top = [['menu', 'tabs'], ['buttons', 'address', 'extensions'], ['links']];
     const vertical = defaults();
     vertical.docks.top = vertical.docks.top.filter((r) => r[0] !== 'tabs');
     vertical.docks.left = [['tabs']];
