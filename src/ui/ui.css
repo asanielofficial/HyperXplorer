@@ -238,3 +238,4 @@ input[type="checkbox"]:checked::after { content: ""; position: absolute; left: 3
 .sitelists > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .sitelists select { flex: none; height: 80px; width: 100%; }
 .sitelists .push { min-width: 0; }
+.setting .push { flex: none; white-space: nowrap; }
