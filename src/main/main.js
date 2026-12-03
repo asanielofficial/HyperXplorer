@@ -628,7 +628,7 @@ function createWindow({ private: isPrivate = false } = {}) {
   const offset = isPrivate ? { x: (lastFocused?.win.getBounds().x ?? 60) + 30, y: (lastFocused?.win.getBounds().y ?? 60) + 30 } : {};
   const win = new BrowserWindow({
     width: b.width, height: b.height, ...(onScreen ? { x: b.x, y: b.y } : offset),
-    minWidth: 640, minHeight: 420, frame: false, show: false, title: isPrivate ? 'HyperXplorer [InPrivate]' : 'HyperXplorer',
+    minWidth: 640, minHeight: 420, frame: false, icon: path.join(__dirname, '..', 'assets', 'icon.png'), show: false, title: isPrivate ? 'HyperXplorer [InPrivate]' : 'HyperXplorer',
     webPreferences: { preload: path.join(__dirname, fs.existsSync(path.join(__dirname, 'preload.bundle.js')) ? 'preload.bundle.js' : 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   const w = { win, tabs: new Map(), activeId: null, area: { x: 0, y: 0, width: 0, height: 0 }, frozen: false, htmlFullscreen: false, private: isPrivate };

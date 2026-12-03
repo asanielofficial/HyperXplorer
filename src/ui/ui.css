@@ -62,10 +62,14 @@ button:disabled { opacity: .5; }
 #menubar { flex: 1; display: flex; flex-wrap: wrap; }
 .menutitle { background: transparent; border: 0; padding: 2px 8px; }
 .menutitle:hover, .menutitle.on { background: var(--selection); color: var(--selectionText); }
-#throbber { width: 26px; height: 20px; background: var(--window); position: relative; border-left: 1px solid var(--shadow); }
-#throbber::before { content: ""; position: absolute; left: 6px; top: 3px; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--wave); border-right-color: var(--shadow); }
-.busy #throbber::before { animation: spin .8s steps(12) infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+#throbber { width: 30px; height: 22px; background: var(--window); display: flex; align-items: center; justify-content: center; border-left: 1px solid var(--shadow); }
+#throbber svg { width: 20px; height: 20px; }
+.hx-spin { transform-box: view-box; transform-origin: 50% 50%; }
+.busy #throbber .hx-spin { animation: hxspin 1s linear infinite; }
+@keyframes hxspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .busy #throbber .hx-spin { animation-duration: 3s; } }
+.about { display: flex; gap: 16px; align-items: center; }
+.about svg { flex: none; }
 
 #toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; min-width: 0; }
 #toolbar .tool { display: flex; align-items: center; gap: 4px; height: 34px; white-space: nowrap; }

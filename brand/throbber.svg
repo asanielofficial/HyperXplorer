@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="128" height="128" ><style>.hx-spin{transform-box:view-box;transform-origin:50% 50%;animation:s 1.2s linear infinite}@keyframes s{to{transform:rotate(360deg)}}</style><defs>
+    <linearGradient id="spin-chrome" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2c8ff"/><stop offset=".22" stop-color="#9b4dff"/><stop offset=".5" stop-color="#1c0646"/><stop offset=".52" stop-color="#0d0221"/><stop offset=".8" stop-color="#2a0b5c"/><stop offset="1" stop-color="#6a2ad0"/></linearGradient>
+    <linearGradient id="spin-shine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".42" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="spin-ring" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd23f"/><stop offset=".5" stop-color="#ff8a00"/><stop offset="1" stop-color="#c24a00"/></linearGradient>
+    <clipPath id="spin-clipA"><path d="M32 240C42 120 120 36 236 16C176 82 116 162 32 240Z"/></clipPath>
+    <clipPath id="spin-clipB"><path d="M30 34C98 156 156 214 232 238C186 196 96 124 30 34Z"/></clipPath>
+    <clipPath id="spin-front"><rect x="-20" y="128" width="300" height="140"/></clipPath>
+    <filter id="spin-drop" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="6" stdDeviation="5" flood-color="#000" flood-opacity=".45"/></filter>
+  </defs>
+  <g class="hx-ring-back hx-spin"><g transform="rotate(-28 128 128)"><ellipse cx="128" cy="128" rx="120" ry="42" fill="none" stroke="url(#spin-ring)" stroke-width="20" /></g></g>
+  <g filter="url(#spin-drop)">
+    <path d="M32 240C42 120 120 36 236 16C176 82 116 162 32 240Z" fill="url(#spin-chrome)" stroke="#07010f" stroke-width="7" stroke-linejoin="miter" stroke-miterlimit="8"/>
+    <path d="M30 34C98 156 156 214 232 238C186 196 96 124 30 34Z" fill="url(#spin-chrome)" stroke="#07010f" stroke-width="7" stroke-linejoin="miter" stroke-miterlimit="8"/>
+    
+  </g>
+  <g class="hx-ring-front hx-spin"><g transform="rotate(-28 128 128)"><g clip-path="url(#spin-front)"><ellipse cx="128" cy="128" rx="120" ry="42" fill="none" stroke="url(#spin-ring)" stroke-width="20" /></g></g></g>
+  </svg>

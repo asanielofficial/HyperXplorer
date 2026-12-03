@@ -1,3 +1,5 @@
+![HyperXplorer](brand/banner.png)
+
 # HyperXplorer
 
 A Chromium (Electron) web browser with a classic desktop layout, themed with
@@ -72,6 +74,8 @@ nothing is installed. Extensions do not run in private tabs.
 - *Zoom* is remembered for each site.
 - *Keyboard:* Internet Options > Keyboard rebinds every shortcut (a key already in use moves to the new command). Menus show your keys.
 - *Colour:* Internet Options > Themes has a custom accent colour picker besides the named colours. The toolbar buttons were already editable (View > Toolbars > Customize).
+
+**Branding (0.7):** the logo is a black-and-violet pair of scimitar blades forming the X, ringed by a gold orbit. It is the app icon, the title-bar icon and the spinner (the ring turns while a page loads). Everything is drawn from `src/shared/brand.js`; `npm run brand` redraws the files in `brand/` (see `brand/brand-sheet.png` for colours and usage).
 
 **Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
 `examples/plum.json`) in the folder opened by Tools > Open Settings Folder, then restart.

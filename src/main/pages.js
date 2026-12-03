@@ -1,6 +1,7 @@
 // The built-in classic:// pages: home and "cannot display".
 const { cssVars } = require('../shared/theme');
 const { ENGINES } = require('../shared/address');
+const Brand = require('../shared/brand');
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -25,7 +26,7 @@ function home(theme, settings, { private: isPrivate = false } = {}) {
   const favs = settings.favorites.slice(0, 20)
     .filter((f) => /^https?:/i.test(f.url))
     .map((f) => `<li><a href="${esc(f.url)}">${esc(f.title || f.url)}</a></li>`).join('');
-  return shell('Home', theme, `<header><h1>${isPrivate ? 'InPrivate Browsing' : 'HyperXplorer'}</h1></header><main>
+  return shell('Home', theme, `<header><h1>${isPrivate ? `${Brand.svg(Brand.mark({ prefix: 'p', detail: false }), { size: 28 })} InPrivate Browsing` : Brand.wordmark({ prefix: 'h', size: 30, colour: 'var(--titleText)' })}</h1></header><main>
 ${isPrivate ? '<fieldset><legend>InPrivate Browsing is turned on</legend><p>Pages you view in private tabs are not added to History. Cookies and temporary files are deleted when the last private tab closes. Downloads, Favorites and Links you add are kept.</p></fieldset><br>' : ''}<form action="${esc(action)}" method="get"><fieldset><legend>Search with ${esc(engine.name)}</legend>
 <input name="q" autofocus aria-label="Search"> <button>Search</button></fieldset></form>
 <h3>Favorites</h3>${favs ? `<ul>${favs}</ul>` : '<p>Press Ctrl+D on any page to add it here.</p>'}</main>`);

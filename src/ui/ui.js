@@ -381,8 +381,9 @@ async function extensions(message = '') {
 
 async function about() {
   if (!(await openOverlay('dialog'))) return;
-  dialog('About HyperXplorer', el('div', {},
-    el('p', { textContent: `HyperXplorer ${versions.app}` }),
+  const logo = el('div', { className: 'about' });
+  logo.innerHTML = Brand.svg(Brand.mark({ prefix: 'ab' }), { size: 84 }) + `<div>${Brand.wordmark({ prefix: 'abw', size: 26 })}<p>Version ${versions.app}</p></div>`;
+  dialog('About HyperXplorer', el('div', {}, logo,
     el('p', { textContent: `Web engine: Chromium ${versions.chromium}` }),
     el('p', { textContent: 'Themed with Classic Look. GPL-3.0.' })), [['OK', closeOverlay]]);
 }
@@ -483,6 +484,7 @@ function buildChrome() {
     $('menubar').append(b);
   }
   $('titleicon').src = ICONS.app;
+  $('throbber').innerHTML = Brand.svg(Brand.mark({ prefix: 'tb', ring: 'spin', detail: false }), { size: 20 });
 }
 
 function setStatus(text) {
@@ -540,7 +542,7 @@ function render() {
   $('zoom').textContent = t.zoom + '%';
   const secure = t.url.startsWith('https:');
   const zone = $('zone');
-  zone.replaceChildren(el('img', { src: secure ? ICONS.lock : ICONS.app, alt: '' }),
+  zone.replaceChildren(el('img', { src: secure ? ICONS.lock : ICONS.zone, alt: '' }),
     secure ? 'Secure Internet' : t.url.startsWith('http:') ? 'Not secure' : t.url.startsWith('file:') ? 'My Computer' : 'Internet');
   drawStatus();
 }
