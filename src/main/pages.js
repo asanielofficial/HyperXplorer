@@ -38,4 +38,16 @@ function error(theme, url, reason) {
 <ul><li>Check the address for typing mistakes.</li><li>Check your network connection.</li></ul>${retry}</main>`);
 }
 
-module.exports = { home, error };
+function reader(theme, art) {
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'">
+<title>${esc(art.title || 'Reader view')}</title><style>
+:root{${cssVars(theme)}}
+body{margin:0;background:var(--window);color:var(--text);font:18px/1.65 Georgia,'Times New Roman',serif}
+main{max-width:42em;margin:0 auto;padding:24px 20px 80px}
+h1{font:bold 28px/1.25 system-ui,sans-serif}.by{color:var(--shadow);font:13px system-ui,sans-serif}
+img,video,svg{max-width:100%;height:auto}a{color:var(--wave)}pre{overflow:auto}blockquote{border-left:3px solid var(--border);margin-left:0;padding-left:1em}
+</style></head><body><main><h1>${esc(art.title || '')}</h1><div class="by">${esc(art.byline || '')} <a href="${esc(art.url)}">Original page</a></div><hr>${art.content}</main></body></html>`;
+}
+
+module.exports = { home, error, reader };

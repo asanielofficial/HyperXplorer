@@ -239,3 +239,11 @@ input[type="checkbox"]:checked::after { content: ""; position: absolute; left: 3
 .sitelists select { flex: none; height: 80px; width: 100%; }
 .sitelists .push { min-width: 0; }
 .setting .push { flex: none; white-space: nowrap; }
+
+.tab.pinned { width: 34px; min-width: 34px; flex: none; }
+.tab.pinned span, .tab.pinned button { display: none; }
+.side .tab.pinned { width: auto; min-width: 0; }
+.side .tab.pinned span { display: block; }
+.extlist .row { cursor: default; }
+#tabresults .row { cursor: pointer; }
+#tabresults .row:hover { background: var(--selection); color: var(--selectionText, #fff); }

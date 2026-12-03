@@ -117,3 +117,25 @@ test('bar widths are kept only for real bars and in range', () => {
   assert.deepEqual(out.widths, { address: 300, tabs: 40 });
   assert.deepEqual(Layout.normalize({}).widths, {});
 });
+
+test('shortcuts: names, validation, rebinding', () => {
+  const K = require('../src/shared/keys');
+  assert.equal(K.fromInput({ ctrl: true, shift: true, key: 't' }), 'Ctrl+Shift+T');
+  assert.equal(K.fromInput({ ctrl: true, key: '+', shift: true }), 'Ctrl++');
+  assert.equal(K.fromInput({ alt: true, key: 'ArrowLeft' }), 'Alt+Left');
+  assert.equal(K.fromInput({ ctrl: true, key: 'Control' }), null);
+  assert.equal(K.valid('A'), false);
+  assert.equal(K.valid('F5'), true);
+  assert.equal(K.lookup().get('Ctrl+T'), 'newTab');
+  const moved = K.assign({}, 'downloads', 'Ctrl+T');
+  assert.equal(K.lookup(moved).get('Ctrl+T'), 'downloads');
+  assert.deepEqual(K.bindings(moved).newTab, []);
+  assert.deepEqual(K.diff(K.bindings({})), {});
+  assert.deepEqual(K.normalize({ newTab: ['x', 'Ctrl+K'], bogus: ['Ctrl+Q'] }), { newTab: ['Ctrl+K'] });
+});
+
+test('a custom accent colour is accepted', () => {
+  const data = require('../src/shared/themes.json');
+  const a = Theme.resolve(data, { theme: 'classic', darkMode: false, colour: '#aa3366' });
+  assert.notDeepEqual(a.vars, Theme.resolve(data, { theme: 'classic', darkMode: false, colour: 'default' }).vars);
+});

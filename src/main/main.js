@@ -7,11 +7,13 @@ const pages = require('./pages');
 const Theme = require('../shared/theme');
 const Layout = require('../shared/layout');
 const Privacy = require('../shared/privacy');
+const Keys = require('../shared/keys');
 const { Blocking } = require('./blocking');
 const { Extensions } = require('./extensions');
 const { Downloads } = require('./downloads');
 const { Updates, isDefault, makeDefault } = require('./upkeep');
 const Bookmarks = require('./bookmarks');
+const crypto = require('crypto');
 const { toURL, ENGINES } = require('../shared/address');
 
 app.setName('HyperXplorer');
@@ -24,6 +26,7 @@ const MAX_TABS = 40;
 const WEB = 'persist:web'; // normal tabs; 'private' has no persist: prefix, so it lives in memory only
 const PRIVATE = 'private';
 const GESTURE_MS = 2000;
+const readers = new Map(); // reader-view pages by token
 let store, blocking, extensions, downloads, updates, restored = false, themeData, themeError = '';
 const windows = new Map(); // UI webContents id -> window state { win, tabs, activeId, area, frozen, htmlFullscreen, private }
 const owners = new Map(); // tab webContents id -> window state
@@ -59,7 +62,7 @@ function tabState(t) {
     id: t.id, url: url === 'classic://home/' || url === 'about:blank' ? '' : url,
     title: wc.getTitle() || 'Blank Page', icon: t.icon, loading: t.loading,
     canGoBack: history.canGoBack(), canGoForward: history.canGoForward(), zoom: Math.round(wc.getZoomFactor() * 100),
-    private: t.private, blocked: t.blocked, site: host,
+    private: t.private, pinned: !!t.pinned, blocked: t.blocked, site: host,
     siteBlockingOff: Privacy.matches(host, privacy().allowSites), sitePopupsAllowed: Privacy.matches(host, privacy().popupSites),
   };
 }
@@ -67,22 +70,24 @@ function tabState(t) {
 // The tabs open now, kept for "start with the tabs from last time". Private tabs are never kept.
 function saveSession() {
   if (!store) return;
-  const urls = [];
+  const urls = [], pinned = [];
   for (const w of windows.values()) {
     if (w.private || !live(w)) continue;
     for (const t of w.tabs.values()) {
       const u = t.private || t.view.webContents.isDestroyed() ? '' : t.view.webContents.getURL();
-      if (/^(https?|file):/i.test(u)) urls.push(u);
+      if (/^(https?|file):/i.test(u)) (t.pinned ? pinned : urls).push(u);
     }
   }
-  if (urls.length && JSON.stringify(urls) !== JSON.stringify(store.data.session)) store.set({ session: urls.slice(0, MAX_TABS) });
+  if (!urls.length && !pinned.length) return;
+  const next = { session: urls.slice(0, MAX_TABS), pinned: pinned.slice(0, 20) };
+  if (JSON.stringify(next) !== JSON.stringify({ session: store.data.session, pinned: store.data.pinned })) store.set(next);
 }
 
 function update(w) {
   if (!live(w)) return;
   clearTimeout(update.timer);
   update.timer = setTimeout(saveSession, 1500);
-  const list = [...w.tabs.values()].filter((t) => !t.view.webContents.isDestroyed()).map(tabState);
+  const list = [...w.tabs.values()].filter((t) => !t.view.webContents.isDestroyed()).sort((a, b) => !!b.pinned - !!a.pinned).map(tabState);
   send(w, 'tabs', { tabs: list, activeId: w.activeId, private: w.private });
   const t = list.find((x) => x.id === w.activeId);
   if (extensions && !w.private && w.activeId !== w.told) {
@@ -142,7 +147,11 @@ function wire(w, t) {
     t.blocked = 0;
     if (!d.url.startsWith('classic://error')) t.failed = '';
   });
-  wc.on('did-navigate', up);
+  wc.on('did-navigate', () => {
+    const z = store.data.zooms?.[Privacy.hostOf(wc.getURL())];
+    if (z) wc.setZoomFactor(z); else if (wc.getZoomFactor() !== 1) wc.setZoomFactor(1);
+    up();
+  });
   wc.on('did-navigate-in-page', (_e, url, main) => { if (main) { record(t, url, wc.getTitle()); up(); } });
   wc.on('did-finish-load', () => { if (!t.failed) record(t, wc.getURL(), wc.getTitle()); up(); });
   wc.on('page-title-updated', up);
@@ -215,6 +224,8 @@ function removeTab(w, id) {
   const t = w.tabs.get(id);
   if (!t) return;
   const index = [...w.tabs.keys()].indexOf(id);
+  const closedURL = t.private || t.view.webContents.isDestroyed() ? '' : t.view.webContents.getURL();
+  if (/^(https?|file):/i.test(closedURL)) { (w.closed ||= []).push({ url: closedURL, pinned: !!t.pinned }); w.closed = w.closed.slice(-20); }
   w.tabs.delete(id);
   owners.delete(id);
   if (extensions && !t.private && !t.view.webContents.isDestroyed()) extensions.chrome.removeTab(t.view.webContents);
@@ -291,11 +302,60 @@ const actions = {
   },
   newPrivateWindow: () => { createWindow({ private: true }); },
   closeTab: (w, id) => removeTab(w, id ?? w.activeId),
+  pinTab: (w, id) => { const t = w.tabs.get(id); if (t) { t.pinned = !t.pinned; update(w); saveSession(); } },
+  duplicateTab: (w, id) => {
+    const t = w.tabs.get(id);
+    if (t && w.tabs.size < MAX_TABS) createTab(w, { url: t.view.webContents.getURL() || store.data.home, private: t.private });
+  },
+  closeOthers: (w, id) => { for (const k of [...w.tabs.keys()]) if (k !== id && !w.tabs.get(k).pinned) removeTab(w, k); },
+  closeRight: (w, id) => {
+    const order = [...w.tabs.values()].sort((a, b) => !!b.pinned - !!a.pinned).map((t) => t.id);
+    for (const k of order.slice(order.indexOf(id) + 1)) if (!w.tabs.get(k)?.pinned) removeTab(w, k);
+  },
+  reopenTab: (w) => {
+    const last = w.closed?.pop();
+    if (!last || w.private || w.tabs.size >= MAX_TABS) return;
+    const t = createTab(w, { url: last.url });
+    t.pinned = last.pinned;
+    update(w);
+  },
+  savePDF: async (w) => {
+    const wc = wcOf(w);
+    if (!wc || wc.getURL().startsWith('classic:')) return;
+    const name = (wc.getTitle() || 'page').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'page';
+    const r = await dialog.showSaveDialog(w.win, { defaultPath: path.join(downloads.dir, name + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return;
+    try { fs.writeFileSync(r.filePath, await wc.printToPDF({ printBackground: true })); send(w, 'status', 'Saved ' + path.basename(r.filePath)); }
+    catch (e) { send(w, 'status', 'Could not save the PDF: ' + e.message); }
+  },
+  reader: async (w) => {
+    const wc = wcOf(w);
+    if (!wc) return;
+    const url = wc.getURL();
+    if (url.startsWith('classic://reader/')) { const o = readers.get(new URL(url).pathname.slice(1))?.url; if (o) wc.loadURL(o); return; }
+    if (!/^(https?|file):/i.test(url)) return send(w, 'status', 'Reader view works on web pages.');
+    try {
+      const src = fs.readFileSync(require.resolve('@mozilla/readability/Readability.js'), 'utf8');
+      const art = await wc.executeJavaScript(`(() => { ${src}\n;const r = new Readability(document.cloneNode(true)).parse(); return r && { title: r.title, content: r.content, byline: r.byline }; })()`);
+      if (!art?.content) return send(w, 'status', 'This page has no article to show in Reader view.');
+      const token = crypto.randomBytes(8).toString('hex');
+      readers.set(token, { ...art, url });
+      if (readers.size > 30) readers.delete(readers.keys().next().value);
+      wc.loadURL(`classic://reader/${token}`);
+    } catch (e) { send(w, 'status', 'Reader view failed: ' + e.message); }
+  },
   selectTab,
   zoom: (w, step) => {
     const wc = wcOf(w);
     if (!wc) return;
-    wc.setZoomFactor(step === 0 ? 1 : Math.min(3, Math.max(0.5, wc.getZoomFactor() + step * 0.1)));
+    const factor = step === 0 ? 1 : Math.min(3, Math.max(0.5, Math.round((wc.getZoomFactor() + step * 0.1) * 10) / 10));
+    wc.setZoomFactor(factor);
+    const host = Privacy.hostOf(wc.getURL()), t = active(w);
+    if (host && !t?.private) {
+      const zooms = { ...store.data.zooms };
+      if (factor === 1) delete zooms[host]; else zooms[host] = factor;
+      store.set({ zooms });
+    }
     update(w);
   },
   find: (w, { text, forward = true, next = false }) => {
@@ -362,6 +422,7 @@ const actions = {
       return { name: String(data.name || path.basename(r.filePaths[0]).replace(/\.hxlayout\.json$|\.json$/i, '')).slice(0, 60), toolbars: Layout.normalize(data.toolbars) };
     } catch (e) { return { error: e.message }; }
   },
+  captureKeys: (w, on) => { w.capturing = !!on; },
   downloadList: () => downloads.list(),
   downloadOpen: (_w, id) => downloads.open(id),
   downloadShow: (_w, id) => downloads.show(id),
@@ -460,7 +521,7 @@ function publicSettings() {
     toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
     presets: cleanPresets(d.presets), privacy: privacy(), extensionCount: extensions ? extensions.all.length : 0,
     downloads: { dir: downloads.settings.dir, ask: downloads.settings.ask, effective: downloads.dir },
-    startup: startup(), autoUpdate: d.autoUpdate !== false, update: updates.info, updatesSupported: updates.supported, defaultBrowser: isDefault(), filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
+    startup: startup(), keys: store.data.keys || {}, autoUpdate: d.autoUpdate !== false, update: updates.info, updatesSupported: updates.supported, defaultBrowser: isDefault(), filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
   };
 }
 
@@ -468,7 +529,7 @@ function saveSettings(_w, patch) {
   const clean = {};
   if (typeof patch.theme === 'string') clean.theme = patch.theme;
   if (typeof patch.darkMode === 'boolean') clean.darkMode = patch.darkMode;
-  if (typeof patch.colour === 'string') clean.colour = patch.colour;
+  if (typeof patch.colour === 'string' && (/^#[0-9a-f]{6}$/i.test(patch.colour) || /^[a-z0-9-]{1,30}$/.test(patch.colour))) clean.colour = patch.colour;
   if (typeof patch.search === 'string' && ENGINES[patch.search]) clean.search = patch.search;
   if (typeof patch.home === 'string') clean.home = toURL(patch.home, store.data.search) || 'classic://home/';
   if (Array.isArray(patch.favorites)) clean.favorites = cleanLinks(patch.favorites);
@@ -482,6 +543,7 @@ function saveSettings(_w, patch) {
     clean.startup = { mode: ['home', 'last', 'pages'].includes(patch.startup.mode) ? patch.startup.mode : 'home',
       pages: pages.map((u) => String(u).trim()).filter(Boolean).slice(0, 10) };
   }
+  if (patch.keys) clean.keys = Keys.normalize(patch.keys);
   if (typeof patch.autoUpdate === 'boolean') clean.autoUpdate = patch.autoUpdate;
   if (patch.toolbars) clean.toolbars = Layout.normalize(patch.toolbars);
   let lists = false;
@@ -492,7 +554,7 @@ function saveSettings(_w, patch) {
   }
   store.set(clean);
   // Redraw built-in pages when something they show has changed.
-  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy', 'downloads', 'startup', 'autoUpdate'].includes(k))) {
+  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy', 'downloads', 'startup', 'autoUpdate', 'keys'].includes(k))) {
     for (const w of windows.values()) for (const t of w.tabs.values()) if (t.view.webContents.getURL().startsWith('classic:')) t.view.webContents.reload();
   }
   sendAll('settings', publicSettings());
@@ -501,27 +563,19 @@ function saveSettings(_w, patch) {
 
 // Shortcuts work whether the page or the toolbar has focus.
 function onKey(w, event, input) {
-  if (input.type !== 'keyDown') return;
-  const mod = input.control || input.meta;
-  const key = input.key.toLowerCase();
-  let command = null;
-  if (mod && input.shift && key === 'delete') command = 'clearData';
-  else if (mod && input.shift && key === 'i') command = 'devTools';
-  else if (mod && input.shift && key === 'p') command = 'newPrivateTab';
-  else if (mod && input.shift && key === 'n') command = 'newPrivateWindow';
-  else if (mod && input.shift && key === 'tab') command = 'prevTab';
-  else if (mod && key === 'tab') command = 'nextTab';
-  else if (mod) {
-    command = {
-      t: 'newTab', w: 'closeTab', l: 'focusAddress', d: 'addFavorite', f: 'findBar', h: 'showHistory', j: 'downloads', i: 'showFavorites',
-      o: 'openFile', s: 'savePage', p: 'print', r: input.shift ? 'hardReload' : 'reload', u: 'viewSource', ',': 'preferences',
-      '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', 0: 'zoomReset',
-    }[key];
-  } else if (input.alt) command = { arrowleft: 'back', arrowright: 'forward', home: 'home', d: 'focusAddress' }[key];
-  else command = { f5: 'reload', f6: 'focusAddress', f11: 'fullscreen', f12: 'devTools' }[key];
+  if (input.type !== 'keyDown' || w.capturing) return;
+  const accel = Keys.fromInput({ ctrl: input.control || input.meta, alt: input.alt, shift: input.shift, key: input.key });
+  const command = accel && keyMap().get(accel);
   if (!command) return;
   event.preventDefault();
   send(w, 'command', command);
+}
+
+let keyCache = null;
+function keyMap() {
+  const sig = JSON.stringify(store.data.keys || {});
+  if (!keyCache || keyCache.sig !== sig) keyCache = { sig, map: Keys.lookup(store.data.keys) };
+  return keyCache.map;
 }
 
 function setupSession(ses) {
@@ -531,6 +585,7 @@ function setupSession(ses) {
     const u = new URL(request.url);
     const isPrivate = ses === session.fromPartition(PRIVATE);
     const html = u.host === 'home' ? pages.home(theme(), store.data, { private: isPrivate })
+      : u.host === 'reader' ? (readers.has(u.pathname.slice(1)) ? pages.reader(theme(), readers.get(u.pathname.slice(1))) : null)
       : u.host === 'error' ? pages.error(theme(), u.searchParams.get('url') || '', u.searchParams.get('reason') || '')
         : null;
     return html === null ? new Response('Not found', { status: 404 })
@@ -632,7 +687,10 @@ else {
       if (first) restored = true;
       const urls = w.private ? [store.data.home] : startupURLs(first);
       const asked = !w.private && first ? startURL(process.argv) : '';
-      urls.forEach((url, i) => createTab(w, { url, background: i > 0 }));
+      const pins = first && Array.isArray(store.data.pinned) ? store.data.pinned.slice(0, 20) : [];
+      pins.forEach((url) => { createTab(w, { url, background: true }).pinned = true; });
+      urls.forEach((url, i) => createTab(w, { url, background: i > 0 || pins.length > 0 }));
+      if (pins.length) selectTab(w, [...w.tabs.keys()][pins.length]);
       if (asked) createTab(w, { url: asked });
     }
     else update(w);

@@ -56,8 +56,10 @@ async function openOverlay(kind) {
   return true;
 }
 
+let keysCaptured = false; // the main process is not running shortcuts while a new one is being typed
 async function closeOverlay() {
   if (!overlayKind) return;
+  if (keysCaptured) { keysCaptured = false; act('captureKeys', false); }
   overlayToken++;
   overlayKind = '';
   overlay.replaceChildren();
@@ -176,6 +178,28 @@ async function downloadsWindow() {
     [['Clear List', async () => { await act('downloadClear'); draw(); }], ['Close', done]]);
 }
 
+async function tabSearch() {
+  if (!(await openOverlay('dialog'))) return;
+  const input = el('input', { placeholder: 'Search open tabs', spellcheck: false, id: 'tabsearch' });
+  const box = el('div', { className: 'extlist', id: 'tabresults' });
+  let shown = [];
+  const go = async (tab) => { await closeOverlay(); act('selectTab', tab.id); };
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    shown = state.tabs.filter((x) => !q || `${x.title} ${x.url}`.toLowerCase().includes(q));
+    box.replaceChildren(...(shown.length ? shown.map((x) => {
+      const row = el('div', { className: 'row', title: x.url }, el('img', { src: x.icon || ICONS.page, width: 14, height: 14, alt: '' }), el('span', { textContent: (x.pinned ? '(pinned) ' : '') + x.title }));
+      row.onclick = () => go(x);
+      return row;
+    }) : [el('div', { className: 'empty', textContent: 'No matching tabs.' })]));
+  };
+  input.oninput = draw;
+  input.onkeydown = (e) => { if (e.key === 'Enter' && shown[0]) go(shown[0]); };
+  draw();
+  dialog('Search Tabs', el('div', {}, el('div', { className: 'field' }, input), box), [['Close', closeOverlay]]);
+  input.focus();
+}
+
 async function importFavorites(message = '') {
   if (!(await openOverlay('dialog'))) return;
   const sources = await act('importSources');
@@ -196,13 +220,15 @@ async function importFavorites(message = '') {
 async function preferences(page = 'themes') {
   if (!(await openOverlay('dialog'))) return;
   const draft = { theme: settings.theme, darkMode: settings.darkMode, colour: settings.colour, home: settings.home, search: settings.search,
-    privacy: JSON.parse(JSON.stringify(settings.privacy)), downloads: { ...settings.downloads }, startup: { ...settings.startup, pages: [...settings.startup.pages] }, autoUpdate: settings.autoUpdate };
+    privacy: JSON.parse(JSON.stringify(settings.privacy)), downloads: { ...settings.downloads }, startup: { ...settings.startup, pages: [...settings.startup.pages] }, autoUpdate: settings.autoUpdate, keys: JSON.parse(JSON.stringify(settings.keys || {})) };
+  let capturing = null;
+  const stopCapture = () => { capturing = null; if (keysCaptured) { keysCaptured = false; act('captureKeys', false); } };
 
   const draw = () => {
     const tabs = el('div', { className: 'tabs' });
-    for (const [id, name] of [['general', 'General'], ['privacy', 'Privacy'], ['themes', 'Themes']]) {
+    for (const [id, name] of [['general', 'General'], ['privacy', 'Privacy'], ['keyboard', 'Keyboard'], ['themes', 'Themes']]) {
       const tab = el('button', { className: 'tab' + (page === id ? ' on' : ''), textContent: name });
-      tab.onclick = () => { page = id; draw(); };
+      tab.onclick = () => { stopCapture(); page = id; draw(); };
       tabs.append(tab);
     }
     const body = el('div', {}, tabs);
@@ -217,7 +243,37 @@ async function preferences(page = 'themes') {
       return el('div', { className: 'setting' }, el('b', { textContent: label }), box);
     };
 
-    if (page === 'general') {
+    if (page === 'keyboard') {
+      const all = Keys.bindings(draft.keys);
+      const rows = Object.entries(Keys.COMMANDS).map(([command, [name]]) => {
+        const shown = all[command];
+        const change = el('button', { className: 'push', type: 'button', textContent: capturing === command ? 'Press keys...' : (shown.join(', ') || 'None') });
+        change.dataset.command = command;
+        change.onclick = async () => {
+          stopCapture();
+          capturing = command;
+          keysCaptured = true;
+          await act('captureKeys', true);
+          draw();
+          const onKey = (e) => {
+            e.preventDefault(); e.stopPropagation();
+            if (e.key === 'Escape') { removeEventListener('keydown', onKey, true); stopCapture(); return draw(); }
+            const accel = Keys.fromInput({ ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey, key: e.key });
+            if (!accel) return;
+            if (!Keys.valid(accel)) { note.textContent = 'Use Ctrl or Alt with the key (or a function key).'; return; }
+            removeEventListener('keydown', onKey, true);
+            draft.keys = Keys.assign(draft.keys, command, accel);
+            stopCapture(); draw();
+          };
+          addEventListener('keydown', onKey, true);
+        };
+        const reset = el('button', { className: 'push', type: 'button', textContent: 'Reset', disabled: !draft.keys[command], onclick: () => { stopCapture(); delete draft.keys[command]; draw(); } });
+        return el('div', { className: 'row' }, el('span', { textContent: name }), change, reset);
+      });
+      const note = el('p', { className: 'note', id: 'keynote', textContent: 'Click a shortcut, then press the keys you want. Esc cancels. A key already in use moves to the new command.' });
+      body.append(note, el('div', { className: 'extlist', id: 'keylist', style: 'max-height:260px' }, ...rows),
+        el('button', { className: 'push', type: 'button', textContent: 'Reset All', onclick: () => { stopCapture(); draft.keys = {}; draw(); } }));
+    } else if (page === 'general') {
       const home = el('input', { value: draft.home === 'classic://home/' ? 'about:home' : draft.home, spellcheck: false });
       home.oninput = () => { draft.home = home.value; };
       const search = el('select');
@@ -278,6 +334,10 @@ async function preferences(page = 'themes') {
       body.append(radios('Mode', 'mode', [[false, 'Light'], [true, 'Dark']], draft.darkMode, (v) => { draft.darkMode = v; }));
       body.append(radios('Theme', 'theme', themeData.themes.map((t) => [t.id, t.name]), draft.theme, (v) => { draft.theme = v; }));
       body.append(radios('Color', 'colour', [['default', 'Default'], ...themeData.colours.map((c) => [c.id, c.name])], draft.colour, (v) => { draft.colour = v; }));
+      const custom = el('input', { type: 'color', id: 'customcolour', value: /^#[0-9a-f]{6}$/i.test(draft.colour) ? draft.colour : '#3a6ea5', title: 'Pick any colour' });
+      custom.onchange = () => { draft.colour = custom.value; draw(); };
+      body.append(el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Custom' }), custom,
+        el('span', { className: 'note', textContent: /^#/.test(draft.colour) ? draft.colour : 'Pick any colour for your own accent' })));
       const preview = el('div', { className: 'preview' },
         el('div', { className: 'caption' }, el('span', { textContent: 'Preview' })),
         el('ul', { className: 'field' }, el('li', { textContent: 'My Documents' }), el('li', { className: 'on', textContent: 'My Pictures' }), el('li', { textContent: 'My Music' })),
@@ -285,7 +345,7 @@ async function preferences(page = 'themes') {
       applyTheme(draft, preview);
       body.append(preview);
     }
-    const apply = () => browser.save(draft);
+    const apply = () => { stopCapture(); return browser.save(draft); };
     dialog('Internet Options', body, [['OK', async () => { await apply(); closeOverlay(); }], ['Cancel', closeOverlay], ['Apply', apply]]);
   };
   draw();
@@ -335,6 +395,7 @@ const commands = {
   openFile: () => act('openFile'), savePage: () => act('savePage'), print: () => act('print'), viewSource: () => act('viewSource'),
   devTools: () => act('devTools'), clearData: () => act('clearData'), fullscreen: () => act('fullscreen'),
   zoomIn: () => act('zoom', 1), zoomOut: () => act('zoom', -1), zoomReset: () => act('zoom', 0),
+  reopenTab: () => act('reopenTab'), reader: () => act('reader'), savePDF: () => act('savePDF'), tabSearch: () => tabSearch(),
   nextTab: () => stepTab(1), prevTab: () => stepTab(-1),
   focusAddress: async () => { await closeOverlay(); await Toolbars.reveal('address'); await act('focusUI'); $('address').focus(); $('address').select(); },
   addFavorite, preferences: () => preferences(), showFavorites: () => toggleExplorer('favorites'), showHistory: () => toggleExplorer('history'),
@@ -351,13 +412,17 @@ function stepTab(step) {
   if (i >= 0) act('selectTab', state.tabs[(i + step + state.tabs.length) % state.tabs.length].id);
 }
 
-const item = (label, command, key, extra = {}) => ({ label, key, run: commands[command], ...extra });
+const shortcut = (command, fallback) => {
+  const keys = Keys.bindings(settings.keys)[command];
+  return keys ? keys[0] || '' : fallback;
+};
+const item = (label, command, key, extra = {}) => ({ label, key: shortcut(command, key), run: commands[command], ...extra });
 const save = (patch) => () => browser.save(patch);
 
 const menus = {
   File: () => [item('New Tab', 'newTab', 'Ctrl+T'), item('New Private Tab', 'newPrivateTab', 'Ctrl+Shift+P'), item('New Private Window', 'newPrivateWindow', 'Ctrl+Shift+N'),
     item('Close Tab', 'closeTab', 'Ctrl+W'), '-',
-    item('Open...', 'openFile', 'Ctrl+O'), item('Save As...', 'savePage', 'Ctrl+S'), item('Print...', 'print', 'Ctrl+P'), '-',
+    item('Open...', 'openFile', 'Ctrl+O'), item('Save As...', 'savePage', 'Ctrl+S'), item('Save as PDF...', 'savePDF'), item('Search Tabs...', 'tabSearch', 'Ctrl+Shift+A'), item('Print...', 'print', 'Ctrl+P'), '-',
     { label: 'Exit', run: () => act('close') }],
   Edit: () => [...[['Undo', 'undo', 'Ctrl+Z'], ['Cut', 'cut', 'Ctrl+X'], ['Copy', 'copy', 'Ctrl+C'], ['Paste', 'paste', 'Ctrl+V'], ['Select All', 'selectAll', 'Ctrl+A']]
     .map(([label, what, key]) => ({ label, key, run: () => act('edit', what) })), '-', item('Find on This Page...', 'findBar', 'Ctrl+F')],
@@ -365,7 +430,7 @@ const menus = {
     { label: 'Layouts...', run: () => Toolbars.layouts() }, '-',
     item('Stop', 'stop'), item('Refresh', 'reload', 'F5'), '-',
     item('Zoom In', 'zoomIn', 'Ctrl++'), item('Zoom Out', 'zoomOut', 'Ctrl+-'), item('Actual Size', 'zoomReset', 'Ctrl+0'), '-',
-    item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
+    item('Reader View', 'reader', 'Ctrl+Alt+R'), item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
   Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Import Favorites...', 'importFavorites'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
     ...settings.favorites.slice(0, 25).map((f) => ({ label: f.title, run: () => act('navigate', f.url) }))],
   Tools: () => [item('Delete Browsing History...', 'clearData', 'Ctrl+Shift+Del'), '-',
@@ -440,11 +505,25 @@ function render() {
   strip.replaceChildren(...state.tabs.map((tab) => {
     const close = el('button', { className: 'tool', textContent: '×', title: 'Close Tab (Ctrl+W)' });
     close.onclick = (e) => { e.stopPropagation(); act('closeTab', tab.id); };
-    const node = el('div', { className: 'tab' + (tab.id === state.activeId ? ' on' : '') + (tab.private ? ' private' : ''), role: 'tab', tabIndex: 0, title: tab.title },
+    const node = el('div', { className: 'tab' + (tab.id === state.activeId ? ' on' : '') + (tab.private ? ' private' : '') + (tab.pinned ? ' pinned' : ''), role: 'tab', tabIndex: 0, title: tab.title },
       el('img', { src: tab.icon || ICONS.page, alt: '' }), el('span', { textContent: tab.title }), close);
     node.onclick = () => act('selectTab', tab.id);
     node.onkeydown = (e) => { if (e.key === 'Enter') act('selectTab', tab.id); };
     node.onauxclick = (e) => { if (e.button === 1) act('closeTab', tab.id); };
+    node.oncontextmenu = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const i = state.tabs.findIndex((x) => x.id === tab.id);
+      showMenu(e.clientX, e.clientY, [
+        { label: 'New Tab', run: commands.newTab }, '-',
+        { label: 'Reload', run: () => { act('selectTab', tab.id); act('reload'); } },
+        { label: 'Duplicate', run: () => act('duplicateTab', tab.id) },
+        { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', run: () => act('pinTab', tab.id) }, '-',
+        { label: 'Close Tab', run: () => act('closeTab', tab.id) },
+        { label: 'Close Other Tabs', disabled: state.tabs.length < 2, run: () => act('closeOthers', tab.id) },
+        { label: 'Close Tabs to the Right', disabled: i === state.tabs.length - 1, run: () => act('closeRight', tab.id) }, '-',
+        item('Reopen Closed Tab', 'reopenTab', 'Ctrl+Shift+T'),
+      ]);
+    };
     return node;
   }));
   if (!t) return;

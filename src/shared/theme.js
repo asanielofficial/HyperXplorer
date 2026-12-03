@@ -77,7 +77,7 @@
     const theme = data.themes.find((t) => t.id === choice.theme) || data.themes.find((t) => t.id === 'classic');
     const style = theme.style;
     let p = { ...(choice.darkMode ? theme.dark : theme.light) };
-    const colour = data.colours.find((c) => c.id === choice.colour);
+    const colour = data.colours.find((c) => c.id === choice.colour) || (/^#[0-9a-f]{6}$/i.test(choice.colour) ? { value: choice.colour } : null);
     if (colour) p = withColour(p, style, colour.value);
     const dark = isDark(p.face), luna = style === 'luna', aero = style === 'aero';
 
