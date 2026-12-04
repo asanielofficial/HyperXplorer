@@ -112,4 +112,4 @@ same look on Firefox, the route is a `userChrome.css` theme for Firefox itself, 
 
 ## License
 
-GPL-3.0, as Classic Look.
+MIT. See `LICENSE`.

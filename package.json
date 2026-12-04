@@ -4,7 +4,7 @@
   "version": "0.8.0",
   "description": "A Chromium web browser with a classic desktop layout, themed with Classic Look",
   "main": "src/main/main.js",
-  "license": "GPL-3.0-only",
+  "license": "MIT",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/unit.test.js",

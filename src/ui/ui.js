@@ -387,7 +387,7 @@ async function about() {
   logo.innerHTML = Brand.svg(Brand.mark({ prefix: 'ab' }), { size: 84 }) + `<div>${Brand.wordmark({ prefix: 'abw', size: 26 })}<p>Version ${versions.app}</p></div>`;
   dialog('About HyperXplorer', el('div', {}, logo,
     el('p', { textContent: `Web engine: Chromium ${versions.chromium}` }),
-    el('p', { textContent: 'Themed with Classic Look. GPL-3.0.' })), [['OK', closeOverlay]]);
+    el('p', { textContent: 'Themed with Classic Look. MIT License.' })), [['OK', closeOverlay]]);
 }
 
 // ---- commands and menus ----------------------------------------------------------
