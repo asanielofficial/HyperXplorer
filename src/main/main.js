@@ -1,7 +1,8 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session, protocol, dialog, clipboard, shell, screen, net } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, protocol, dialog, clipboard, shell, screen, net, safeStorage } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { pathToFileURL } = require('url');
+const { pathToFileURL, fileURLToPath } = require('url');
+const os = require('os');
 const { Store } = require('./store');
 const pages = require('./pages');
 const Theme = require('../shared/theme');
@@ -13,7 +14,10 @@ const { Extensions } = require('./extensions');
 const { Downloads } = require('./downloads');
 const { Updates, isDefault, makeDefault } = require('./upkeep');
 const Bookmarks = require('./bookmarks');
+const { readHistory, mergeHistory } = require('./history-import');
 const crypto = require('crypto');
+const { Vault } = require('./vault');
+const { Logins } = require('./logins');
 const { toURL, ENGINES } = require('../shared/address');
 
 app.setName('HyperXplorer');
@@ -27,7 +31,7 @@ const WEB = 'persist:web'; // normal tabs; 'private' has no persist: prefix, so 
 const PRIVATE = 'private';
 const GESTURE_MS = 2000;
 const readers = new Map(); // reader-view pages by token
-let store, blocking, extensions, downloads, updates, restored = false, themeData, themeError = '';
+let vault, logins, store, blocking, extensions, downloads, updates, restored = false, themeData, themeError = '';
 const windows = new Map(); // UI webContents id -> window state { win, tabs, activeId, area, frozen, htmlFullscreen, private }
 const owners = new Map(); // tab webContents id -> window state
 let lastFocused = null;
@@ -62,7 +66,8 @@ function tabState(t) {
     id: t.id, url: url === 'classic://home/' || url === 'about:blank' ? '' : url,
     title: wc.getTitle() || 'Blank Page', icon: t.icon, loading: t.loading,
     canGoBack: history.canGoBack(), canGoForward: history.canGoForward(), zoom: Math.round(wc.getZoomFactor() * 100),
-    private: t.private, pinned: !!t.pinned, blocked: t.blocked, site: host,
+    private: t.private, pinned: !!t.pinned,
+    login: t.login?.has ? { origin: t.login.origin, host: Privacy.hostOf(t.login.origin), signup: !!t.login.signup, matches: logins.forTab(t).length, locked: vault.exists && !vault.unlocked } : null, blocked: t.blocked, site: host,
     siteBlockingOff: Privacy.matches(host, privacy().allowSites), sitePopupsAllowed: Privacy.matches(host, privacy().popupSites),
   };
 }
@@ -114,7 +119,7 @@ function record(t, url, title) {
   if (t.private || !/^(https?|file):/i.test(url)) return;
   const history = store.data.history.filter((h) => h.url !== url);
   history.unshift({ url, title: title || url, time: Date.now() });
-  store.set({ history: history.slice(0, 1000) });
+  store.set({ history: history.slice(0, 3000) });
 }
 
 async function fetchIcon(w, t, urls) {
@@ -145,6 +150,7 @@ function wire(w, t) {
     if (!d.isMainFrame || d.isSameDocument) return;
     t.icon = '';
     t.blocked = 0;
+    t.login = null;
     if (!d.url.startsWith('classic://error')) t.failed = '';
   });
   wc.on('did-navigate', () => {
@@ -285,7 +291,7 @@ const actions = {
   stop: (w) => wcOf(w)?.stop(),
   home: (w) => wcOf(w)?.loadURL(store.data.home).catch(() => {}),
   navigate: (w, text) => {
-    const url = toURL(text, store.data.search);
+    const url = pathURL(text) || toURL(text, store.data.search);
     if (!url || !active(w)) return;
     active(w).view.webContents.loadURL(url).catch(() => {});
     active(w).view.webContents.focus();
@@ -375,6 +381,10 @@ const actions = {
     const r = await dialog.showSaveDialog(w.win, { defaultPath: name + '.html' });
     if (!r.canceled) await wc.savePage(r.filePath, 'HTMLComplete').catch((e) => send(w, 'status', e.message));
   },
+  openPath: (w, p) => {
+    const url = typeof p === 'string' ? pathURL(p) : null;
+    if (url) createTab(w, { url, private: w.private });
+  },
   openFile: async (w) => {
     const r = await dialog.showOpenDialog(w.win, { properties: ['openFile'] });
     if (!r.canceled) wcOf(w)?.loadURL(pathToFileURL(r.filePaths[0]).href).catch(() => {});
@@ -423,6 +433,48 @@ const actions = {
     } catch (e) { return { error: e.message }; }
   },
   captureKeys: (w, on) => { w.capturing = !!on; },
+  // ---- passwords ----
+  pwList: () => logins.list(),
+  pwGet: (_w, id) => logins.full(id),
+  pwGenerate: (_w, opts) => logins.generate(opts),
+  pwStrength: (_w, pw) => Passwords.strength(String(pw || '').slice(0, 500)),
+  pwSetup: (_w, mode, master) => guard(async () => { await vault.create(mode, mode === 'master' ? master : undefined); logins.touch(); logins.host.changed(); }),
+  pwUnlock: (_w, master) => guard(async () => { await vault.unlock(master); logins.touch(); logins.host.changed(); }),
+  pwLock: () => { logins.lock(); },
+  pwSave: (_w, entry) => guard(async () => ({ id: logins.save(entry && typeof entry === 'object' ? entry : {}) })),
+  pwDelete: (_w, id) => { vault.remove(id); logins.host.changed(); },
+  pwCopy: (_w, id, what) => logins.copy(id, what),
+  pwAnswer: (_w, token, what) => logins.answer(token, what),
+  pwFill: (w, id) => { const t = active(w); return !!(t && logins.fill(t, id)); },
+  pwFillNew: (w, password) => { const t = active(w); return !!(t && typeof password === 'string' && logins.fillNew(t, password)); },
+  pwForgetNever: (_w, origin) => { store.set({ neverSave: logins.never.filter((o) => o !== origin) }); logins.host.changed(); },
+  pwChangeMaster: (_w, oldMaster, newMaster) => guard(async () => { await vault.changeMaster(oldMaster, newMaster); logins.touch(); logins.host.changed(); }),
+  pwSwitch: (_w, mode, master) => guard(async () => { await vault.switchMode(mode, mode === 'master' ? master : undefined); logins.touch(); logins.host.changed(); }),
+  pwReset: async (w) => {
+    const r = await dialog.showMessageBox(w.win, { type: 'warning', buttons: ['Delete All Passwords', 'Cancel'], defaultId: 1, cancelId: 1,
+      message: 'Delete the password vault?', detail: 'Every saved password is erased. This cannot be undone (use it if you forgot the master password).' });
+    if (r.response !== 0) return false;
+    vault.destroy(); logins.host.changed(); return true;
+  },
+  pwImport: async (w) => {
+    const r = await dialog.showOpenDialog(w.win, { properties: ['openFile'], title: 'Choose a password export (CSV)', filters: [{ name: 'CSV', extensions: ['csv'] }] });
+    if (r.canceled || !r.filePaths[0]) return { ok: true, added: 0 };
+    return guard(async () => {
+      if (!vault.unlocked) throw new Error('Unlock the vault first.');
+      const list = Passwords.fromCSV(fs.readFileSync(r.filePaths[0], 'utf8'));
+      const added = vault.addMany(list); logins.touch(); logins.host.changed();
+      return { added, found: list.length };
+    });
+  },
+  pwExport: async (w) => {
+    if (!vault.unlocked) return { ok: false, error: 'Unlock the vault first.' };
+    const ask = await dialog.showMessageBox(w.win, { type: 'warning', buttons: ['Export', 'Cancel'], defaultId: 1, cancelId: 1,
+      message: 'Export passwords as plain text?', detail: 'The file is NOT encrypted. Anyone who gets it can read every password. Delete it as soon as you have imported it elsewhere.' });
+    if (ask.response !== 0) return { ok: true, saved: false };
+    const r = await dialog.showSaveDialog(w.win, { defaultPath: path.join(downloads.dir, 'HyperXplorer Passwords.csv'), filters: [{ name: 'CSV', extensions: ['csv'] }] });
+    if (r.canceled || !r.filePath) return { ok: true, saved: false };
+    return guard(async () => { fs.writeFileSync(r.filePath, Passwords.toCSV(vault.entries), { mode: 0o600 }); return { saved: true }; });
+  },
   downloadList: () => downloads.list(),
   downloadOpen: (_w, id) => downloads.open(id),
   downloadShow: (_w, id) => downloads.show(id),
@@ -432,22 +484,36 @@ const actions = {
     const r = await dialog.showOpenDialog(w.win, { properties: ['openDirectory', 'createDirectory'], defaultPath: downloads.dir });
     return r.canceled ? '' : r.filePaths[0];
   },
-  importSources: () => Bookmarks.detect().map(({ id, label }) => ({ id, label })),
-  importRun: async (w, id) => {
+  importSources: () => Bookmarks.detect().map((x) => ({ id: x.id, label: x.label, bookmarks: !!x.file, history: !!x.history })),
+  importRun: async (w, id, what = 'bookmarks') => {
     try {
+      if (what === 'history') {
+        const p = Bookmarks.detect().find((x) => x.id === id && x.history);
+        if (!p) throw new Error('That browser has no history to import.');
+        const found = readHistory(p.kind, p.history);
+        const before = store.data.history.length;
+        const merged = mergeHistory(store.data.history, found);
+        store.set({ history: merged });
+        return { ok: true, what, found: found.length, added: Math.max(0, merged.length - before) };
+      }
       let file = id;
       if (id === 'file') {
         const r = await dialog.showOpenDialog(w.win, { properties: ['openFile'], title: 'Choose a bookmarks file',
           filters: [{ name: 'Bookmarks', extensions: ['html', 'htm', 'json', 'jsonlz4'] }, { name: 'All files', extensions: ['*'] }] });
         if (r.canceled || !r.filePaths[0]) return { ok: true, added: 0 };
         file = r.filePaths[0];
-      } else if (!Bookmarks.detect().some((x) => x.id === id)) throw new Error('Unknown source');
+      } else {
+        const p = Bookmarks.detect().find((x) => x.id === id && x.file);
+        if (!p) throw new Error('That browser has no bookmarks to import.');
+        file = p.file;
+      }
       const found = Bookmarks.parseFile(file);
       const have = new Set(store.data.favorites.map((f) => f.url));
       const fresh = found.filter((f, i) => !have.has(f.url) && found.findIndex((g) => g.url === f.url) === i);
-      store.set({ favorites: cleanLinks([...store.data.favorites, ...fresh]) });
+      const room = Math.max(0, 500 - store.data.favorites.length);
+      store.set({ favorites: cleanLinks([...store.data.favorites, ...fresh.slice(0, room)]) });
       sendAll('settings', publicSettings());
-      return { ok: true, added: Math.min(fresh.length, 500 - store.data.favorites.length + fresh.length), found: found.length };
+      return { ok: true, what: 'bookmarks', added: Math.min(fresh.length, room), found: found.length };
     } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 200) }; }
   },
   makeDefault: async () => { const r = await makeDefault(); sendAll('settings', publicSettings()); return r; },
@@ -501,6 +567,13 @@ const startup = () => {
   return { mode: ['home', 'last', 'pages'].includes(s.mode) ? s.mode : 'home', pages: Array.isArray(s.pages) ? s.pages.filter((u) => typeof u === 'string').slice(0, 10) : [] };
 };
 
+const Passwords = require('../shared/passwords');
+
+// Runs a vault job and turns a thrown error into { ok: false, error } so the dialog can show it.
+async function guard(job) {
+  try { return { ok: true, ...((await job()) || {}) }; } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 200) }; }
+}
+
 // The pages a new window opens with.
 function startupURLs(first) {
   const s = startup();
@@ -521,7 +594,7 @@ function publicSettings() {
     toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
     presets: cleanPresets(d.presets), privacy: privacy(), extensionCount: extensions ? extensions.all.length : 0,
     downloads: { dir: downloads.settings.dir, ask: downloads.settings.ask, effective: downloads.dir },
-    startup: startup(), keys: store.data.keys || {}, autoUpdate: d.autoUpdate !== false, update: updates.info, updatesSupported: updates.supported, defaultBrowser: isDefault(), filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
+    vault: logins.status(), startup: startup(), keys: store.data.keys || {}, autoUpdate: d.autoUpdate !== false, update: updates.info, updatesSupported: updates.supported, defaultBrowser: isDefault(), filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
   };
 }
 
@@ -544,6 +617,10 @@ function saveSettings(_w, patch) {
       pages: pages.map((u) => String(u).trim()).filter(Boolean).slice(0, 10) };
   }
   if (patch.keys) clean.keys = Keys.normalize(patch.keys);
+  if (patch.passwords && typeof patch.passwords === 'object') {
+    const p = patch.passwords, minutes = Number(p.lockMinutes);
+    clean.passwords = { autofill: p.autofill !== false, offer: p.offer !== false, lockMinutes: [0, 5, 15, 60].includes(minutes) ? minutes : 15 };
+  }
   if (typeof patch.autoUpdate === 'boolean') clean.autoUpdate = patch.autoUpdate;
   if (patch.toolbars) clean.toolbars = Layout.normalize(patch.toolbars);
   let lists = false;
@@ -554,7 +631,7 @@ function saveSettings(_w, patch) {
   }
   store.set(clean);
   // Redraw built-in pages when something they show has changed.
-  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy', 'downloads', 'startup', 'autoUpdate', 'keys'].includes(k))) {
+  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy', 'downloads', 'startup', 'autoUpdate', 'keys', 'passwords'].includes(k))) {
     for (const w of windows.values()) for (const t of w.tabs.values()) if (t.view.webContents.getURL().startsWith('classic:')) t.view.webContents.reload();
   }
   sendAll('settings', publicSettings());
@@ -578,7 +655,31 @@ function keyMap() {
   return keyCache.map;
 }
 
+// file:// pages: folders get an Explorer-style listing, everything else loads as usual.
+function fileHandler(request) {
+  try {
+    const u = new URL(request.url);
+    const bare = new URL(u.href); bare.search = ''; bare.hash = '';
+    const dir = fileURLToPath(bare);
+    if (fs.statSync(dir).isDirectory() && request.method === 'GET') {
+      const all = fs.readdirSync(dir, { withFileTypes: true });
+      const entries = all.slice(0, 5000).map((d) => {
+        let st = null; try { st = fs.statSync(path.join(dir, d.name)); } catch { /* broken link */ }
+        const url = pathToFileURL(path.join(dir, d.name)).href;
+        return { name: d.name, url: st?.isDirectory() ? url + '/' : url, folder: !!st?.isDirectory(), size: st?.size, modified: st?.mtimeMs };
+      });
+      const up = path.dirname(dir);
+      const html = pages.folder(theme(), { path: dir, parent: up !== dir ? pathToFileURL(up).href + '/' : '', entries, truncated: all.length > 5000,
+        sort: u.searchParams.get('sort') || 'name', dir: u.searchParams.get('dir') || 'asc' });
+      return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    }
+  } catch { /* fall through: the normal loader reports the error */ }
+  return net.fetch(request, { bypassCustomProtocolHandlers: true });
+}
+
 function setupSession(ses) {
+  ses.protocol.handle('file', fileHandler);
+  ses.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'autofill-preload.js') });
   // Look like ordinary Chrome so sites do not turn the browser away.
   ses.setUserAgent(ses.getUserAgent().replace(/ (Electron|HyperXplorer)\/\S+/gi, ''));
   ses.protocol.handle('classic', (request) => {
@@ -669,16 +770,31 @@ function handle(channel, fn) {
   });
 }
 
-const startURL = (argv) => argv.slice(1).find((a) => /^(https?|file):\/\//i.test(a));
+// A path the person typed or dropped, as a file:// address (only if it exists).
+function pathURL(text, cwd = process.cwd()) {
+  let p = String(text).trim().replace(/^["']|["']$/g, '');
+  if (!p || /^[a-z][a-z0-9+.-]*:\/\//i.test(p)) return null;
+  if (p === '~' || p.startsWith('~/') || p.startsWith('~\\')) p = path.join(os.homedir(), p.slice(1));
+  if (!path.isAbsolute(p) && cwd && !/^\.{1,2}[\\/]/.test(p)) return null;
+  try { p = path.resolve(cwd || '/', p); return fs.existsSync(p) ? pathToFileURL(p).href : null; } catch { return null; }
+}
+
+// What a launch asked for: an address, or a file or folder.
+function startURL(argv, cwd) {
+  const args = (app.isPackaged ? argv.slice(1) : argv.slice(2)).filter((a) => a && !a.startsWith('-') && path.resolve(a) !== app.getAppPath());
+  for (const a of args) { if (/^(https?|file):\/\//i.test(a)) return a; const u = pathURL(a, cwd); if (u) return u; }
+  return '';
+}
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', (_e, argv) => {
+  app.on('second-instance', (_e, argv, cwd) => {
     const w = [...windows.values()].find((x) => !x.private && live(x)) || lastFocused;
     if (!live(w)) return;
     if (w.win.isMinimized()) w.win.restore();
     w.win.focus();
-    if (startURL(argv)) actions.newTab(w, startURL(argv));
+    const asked = startURL(argv, cwd);
+    if (asked) actions.newTab(w, asked);
   });
 
   handle('init', (w) => {
@@ -697,7 +813,7 @@ else {
     return { settings: publicSettings(), themeData, themeError, engines: ENGINES, platform: process.platform, maximized: w.win.isMaximized(),
       private: w.private, versions: { app: app.getVersion(), chromium: process.versions.chrome } };
   });
-  handle('act', (w, name, arg) => (Object.hasOwn(actions, name) ? actions[name](w, arg) : undefined));
+  handle('act', (w, name, ...args) => (Object.hasOwn(actions, name) ? actions[name](w, ...args) : undefined));
   handle('save', saveSettings);
   handle('area', (w, r) => {
     w.area = { x: Math.round(r.x), y: Math.round(r.y), width: Math.max(0, Math.round(r.width)), height: Math.max(0, Math.round(r.height)) };
@@ -717,6 +833,13 @@ else {
 
   app.whenReady().then(() => {
     store = new Store(app.getPath('userData'));
+    vault = new Vault(path.join(app.getPath('userData'), 'vault.json'), safeStorage);
+    logins = new Logins({ vault, store, host: {
+      tabFor: (wc) => { const w = owners.get(wc.id); const t = w?.tabs.get(wc.id); return t ? { w, t } : null; },
+      send: (w, channel, payload) => send(w, channel, payload),
+      refresh: (w) => update(w),
+      changed: () => sendAll('settings', publicSettings()),
+    } });
     downloads = new Downloads(store, () => {});
     let told = '';
     updates = new Updates(async () => {

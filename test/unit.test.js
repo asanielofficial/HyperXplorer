@@ -139,3 +139,95 @@ test('a custom accent colour is accepted', () => {
   const a = Theme.resolve(data, { theme: 'classic', darkMode: false, colour: '#aa3366' });
   assert.notDeepEqual(a.vars, Theme.resolve(data, { theme: 'classic', darkMode: false, colour: 'default' }).vars);
 });
+
+test('history is read from Chrome and Firefox databases and merged', async (t) => {
+  let sqlite; try { sqlite = require('node:sqlite'); } catch { return t.skip('needs node:sqlite'); }
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { readHistory, mergeHistory } = require('../src/main/history-import');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hx-t-'));
+  const c = new sqlite.DatabaseSync(path.join(dir, 'History'));
+  c.exec('CREATE TABLE urls (url TEXT, title TEXT, last_visit_time INTEGER, hidden INTEGER)');
+  const chromeTime = (ms) => (ms + 11644473600000) * 1000;
+  c.prepare('INSERT INTO urls VALUES (?,?,?,?)').run('https://a.test/', 'A', chromeTime(1700000000000), 0);
+  c.prepare('INSERT INTO urls VALUES (?,?,?,?)').run('https://hidden.test/', 'H', chromeTime(1700000001000), 1);
+  c.prepare('INSERT INTO urls VALUES (?,?,?,?)').run('javascript:1', 'J', chromeTime(1700000002000), 0);
+  c.close();
+  assert.deepEqual(readHistory('chrome', path.join(dir, 'History')), [{ url: 'https://a.test/', title: 'A', time: 1700000000000 }]);
+  const f = new sqlite.DatabaseSync(path.join(dir, 'places.sqlite'));
+  f.exec('CREATE TABLE moz_places (url TEXT, title TEXT, last_visit_date INTEGER)');
+  f.prepare('INSERT INTO moz_places VALUES (?,?,?)').run('https://f.test/', null, 1700000005000 * 1000);
+  f.prepare('INSERT INTO moz_places VALUES (?,?,?)').run('https://never.test/', 'N', null);
+  f.close();
+  assert.deepEqual(readHistory('firefox', path.join(dir, 'places.sqlite')), [{ url: 'https://f.test/', title: 'https://f.test/', time: 1700000005000 }]);
+  const merged = mergeHistory([{ url: 'https://a.test/', title: 'A', time: 5 }], [{ url: 'https://a.test/', title: 'A', time: 9 }, { url: 'https://b.test/', title: 'B', time: 7 }]);
+  assert.deepEqual(merged.map((h) => [h.url, h.time]), [['https://a.test/', 9], ['https://b.test/', 7]]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('password strength, generator, sites and CSV', () => {
+  const P = require('../src/shared/passwords');
+  assert.equal(P.strength('password').score, 0);
+  assert.ok(P.strength('Tr0ub4dor&3xyz-plus-more').score >= 3);
+  assert.ok(P.strength('abcd1234').score <= 1);
+  const rand = (n) => require('node:crypto').randomInt(n);
+  const g = P.generate({ length: 20 }, rand);
+  assert.equal(g.length, 20);
+  assert.ok(/[a-z]/.test(g) && /[A-Z]/.test(g) && /\d/.test(g) && /[^A-Za-z0-9]/.test(g));
+  assert.match(P.generate({ length: 12, upper: false, symbols: false, digits: false }, rand), /^[a-z]{12}$/);
+  assert.equal(P.originOf('https://Example.com:8443/a?b#c'), 'https://example.com:8443');
+  assert.equal(P.originOf('file:///x'), '');
+  assert.equal(P.fillable('http://example.com'), false);
+  assert.equal(P.fillable('http://localhost:3000'), true);
+  assert.equal(P.fillable('https://example.com'), true);
+  const chrome = 'name,url,username,password,note\nEx,https://ex.test/login,me@ex.test,"p,\n""w""",hi\nNo,,x,y,\n';
+  assert.deepEqual(P.fromCSV(chrome), [{ origin: 'https://ex.test', username: 'me@ex.test', password: 'p,\n"w"', name: 'Ex', notes: 'hi' }]);
+  const ff = 'url,username,password,httpRealm,formActionOrigin,guid\nhttps://f.test,u,pw,,,{1}\n';
+  assert.equal(P.fromCSV(ff)[0].origin, 'https://f.test');
+  const bw = 'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,,login,B,,,0,https://b.test/x,bu,bp,\n';
+  assert.equal(P.fromCSV(bw)[0].password, 'bp');
+  assert.throws(() => P.fromCSV('a,b\n1,2\n'));
+  const out = P.toCSV([{ origin: 'https://ex.test', name: 'Ex', username: '=cmd', password: 'a"b', notes: '' }]);
+  assert.match(out, /'=cmd/);
+  assert.deepEqual(P.fromCSV(out).map((e) => e.password), ['a"b']);
+});
+
+test('vault: master password and keychain modes, wrong password, tampering', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { Vault } = require('../src/main/vault');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hx-v-'));
+  const file = path.join(dir, 'vault.json');
+  const fast = { N: 1024, r: 8, p: 1 };
+  const v = new Vault(file, null, fast);
+  assert.equal(v.exists, false);
+  await assert.rejects(v.create('master', 'short'));
+  await v.create('master', 'correct horse battery');
+  const e = v.add({ origin: 'https://a.test', username: 'u', password: 'secret-pw-123' });
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('secret-pw-123'), 'not stored in the clear');
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('a.test'));
+  const again = new Vault(file, null, fast);
+  assert.equal(again.unlocked, false);
+  await assert.rejects(again.unlock('wrong password!'), /not right/);
+  await again.unlock('correct horse battery');
+  assert.equal(again.forOrigin('https://a.test')[0].password, 'secret-pw-123');
+  assert.equal(again.addMany([{ origin: 'https://a.test', username: 'u', password: 'secret-pw-123' }, { origin: 'https://b.test', username: 'v', password: 'x' }]), 1);
+  again.update(e.id, { password: 'changed' });
+  again.lock();
+  assert.equal(again.entries.length, 0);
+  const t = JSON.parse(fs.readFileSync(file, 'utf8')); t.data = Buffer.from('tampered').toString('base64'); fs.writeFileSync(file, JSON.stringify(t));
+  await assert.rejects(new Vault(file, null, fast).unlock('correct horse battery'));
+  // keychain mode with a fake safeStorage
+  const safe = { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.from(s.split('').reverse().join('')), decryptString: (b) => b.toString().split('').reverse().join('') };
+  const k = new Vault(path.join(dir, 'k.json'), safe, fast);
+  await k.create('keychain');
+  k.add({ origin: 'https://k.test', username: 'k', password: 'kp' });
+  const k2 = new Vault(path.join(dir, 'k.json'), safe, fast);
+  await k2.unlock();
+  assert.equal(k2.entries[0].password, 'kp');
+  await k2.switchMode('master', 'another master pass');
+  const k3 = new Vault(path.join(dir, 'k.json'), safe, fast);
+  assert.equal(k3.mode, 'master');
+  await k3.unlock('another master pass');
+  assert.equal(k3.entries.length, 1);
+  await assert.rejects(new Vault(path.join(dir, 'n.json'), { isEncryptionAvailable: () => false }, fast).create('keychain'), /no secure keychain/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

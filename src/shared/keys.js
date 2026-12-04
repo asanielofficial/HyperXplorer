@@ -11,6 +11,7 @@
     reload: ['Refresh', ['Ctrl+R', 'F5']], hardReload: ['Refresh Without Cache', ['Ctrl+Shift+R']], home: ['Home Page', ['Alt+Home']],
     addFavorite: ['Add to Favorites', ['Ctrl+D']], showFavorites: ['Favorites Panel', ['Ctrl+I']], showHistory: ['History Panel', ['Ctrl+H']],
     downloads: ['Downloads', ['Ctrl+J']], findBar: ['Find on This Page', ['Ctrl+F']], reader: ['Reader View', ['Ctrl+Alt+R']],
+    passwords: ['Passwords', ['Ctrl+Shift+K']], fillLogin: ['Fill Saved Login', ['Ctrl+Shift+L']],
     openFile: ['Open File', ['Ctrl+O']], savePage: ['Save Page As', ['Ctrl+S']], print: ['Print', ['Ctrl+P']], viewSource: ['View Source', ['Ctrl+U']],
     zoomIn: ['Zoom In', ['Ctrl+=', 'Ctrl++']], zoomOut: ['Zoom Out', ['Ctrl+-']], zoomReset: ['Actual Size', ['Ctrl+0']],
     fullscreen: ['Full Screen', ['F11']], devTools: ['Developer Tools', ['Ctrl+Shift+I', 'F12']],

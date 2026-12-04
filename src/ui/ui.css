@@ -251,3 +251,26 @@ input[type="checkbox"]:checked::after { content: ""; position: absolute; left: 3
 .extlist .row { cursor: default; }
 #tabresults .row { cursor: pointer; }
 #tabresults .row:hover { background: var(--selection); color: var(--selectionText, #fff); }
+
+/* password manager */
+#infobar { display: flex; align-items: center; gap: 6px; padding: 3px 8px; background: #ffffe1; color: #000; border-bottom: 1px solid var(--shadow); flex: none; }
+#infobar[hidden] { display: none; }
+#infobar img { width: 16px; height: 16px; }
+#infobar .msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#infobar .push { min-width: 0; }
+#keybtn { width: 24px; height: 24px; padding: 0; background: center / 16px no-repeat; }
+#keybtn[hidden] { display: none; }
+.pwlist { min-width: 0; height: 220px; max-height: none; }
+.pwrow { display: flex; gap: 8px; cursor: pointer; }
+.pwrow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pwrow .flag { flex: 0 0 90px; color: #c4392f; }
+.pwrow.on { background: var(--selection); color: var(--selectionText, #fff); }
+.pwrow.on .flag { color: inherit; }
+.btnrow { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.check { display: block; margin: 4px 0; }
+.mono { font-family: monospace; }
+.meterrow { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.meter { flex: 1; height: 8px; background: var(--window, #fff); border: 1px solid var(--shadow); }
+.meter div { height: 100%; width: 0; }
+.meterlabel { min-width: 70px; }
+.dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; }

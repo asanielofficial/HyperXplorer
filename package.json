@@ -1,7 +1,7 @@
 {
   "name": "hyperxplorer",
   "productName": "HyperXplorer",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "A Chromium web browser with a classic desktop layout, themed with Classic Look",
   "main": "src/main/main.js",
   "license": "GPL-3.0-only",
@@ -50,7 +50,14 @@
       "mimeTypes": [
         "x-scheme-handler/http",
         "x-scheme-handler/https",
-        "text/html"
+        "text/html",
+        "application/xhtml+xml",
+        "application/pdf",
+        "image/svg+xml",
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp"
       ]
     },
     "publish": [
@@ -65,7 +72,49 @@
     },
     "portable": {
       "artifactName": "${productName}-Portable-${version}.${ext}"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "html",
+          "htm",
+          "xhtml"
+        ],
+        "name": "Web page",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "pdf"
+        ],
+        "name": "PDF document",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "svg",
+          "png",
+          "jpg",
+          "jpeg",
+          "gif",
+          "webp",
+          "avif"
+        ],
+        "name": "Image",
+        "role": "Viewer"
+      },
+      {
+        "ext": [
+          "mp4",
+          "webm",
+          "ogg",
+          "mp3",
+          "wav"
+        ],
+        "name": "Media file",
+        "role": "Viewer"
+      }
+    ]
   },
   "author": "asanielofficial",
   "engines": {

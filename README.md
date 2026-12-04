@@ -75,6 +75,11 @@ nothing is installed. Extensions do not run in private tabs.
 - *Keyboard:* Internet Options > Keyboard rebinds every shortcut (a key already in use moves to the new command). Menus show your keys.
 - *Colour:* Internet Options > Themes has a custom accent colour picker besides the named colours. The toolbar buttons were already editable (View > Toolbars > Customize).
 
+**Import, local files and passwords (0.8):**
+- *Import history:* Favorites > Import from Another Browser... lists each Chrome, Edge, Brave, Chromium, Vivaldi and Firefox profile it finds, with a Bookmarks and a History button. History is read from a copy of the other browser's database, so it can stay open.
+- *Local files:* type or paste a path (`/home/me/notes.pdf`, `C:\Users\me\Documents`) in the address bar, use File > Open, drag a file onto the window, or give one on the command line. Folders show an Explorer-style sortable list; PDFs, images, audio, video and text open in the built-in viewers. The installers register HyperXplorer under "Open with" for web, PDF, image and media files.
+- *Password manager:* Tools > Passwords (Ctrl+Shift+K). Logins are kept in an AES-256-GCM encrypted vault in the settings folder, protected either by a **master password** (never stored; scrypt) or by the **operating system keychain**, as you choose. An IE-style bar offers to save or update a login after you sign in (never in private tabs, and "Never for this site" is remembered). A key button in the address bar fills a login (Ctrl+Shift+L), and with exactly one saved login a click on the page fills it. On sign-up forms it can suggest a strong password. The manager has search, add/edit, copy, a generator with a strength meter, weak/reused flags, auto-lock, and CSV import (Chrome, Edge, Firefox, Bitwarden formats) and export. Export is plain text, so delete the file after use. Passwords are filled only on the exact site they were saved for, and only on HTTPS (or localhost).
+
 **Branding (0.7):** the logo is a black-and-violet pair of scimitar blades forming the X, ringed by a gold orbit. It is the app icon, the title-bar icon and the spinner (the ring turns while a page loads). Everything is drawn from `src/shared/brand.js`; `npm run brand` redraws the files in `brand/` (see `brand/brand-sheet.png` for colours and usage).
 
 **Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
@@ -85,7 +90,7 @@ again when you change colors there. The Color tint is a JavaScript port in `src/
 
 ## Limits
 
-- No password manager, sync or saved-session restore.
+- No sync. Passwords import from a CSV file only: other browsers' encrypted profiles and cookies are not read. The keychain option needs a working system keyring (on Linux Mint, GNOME Keyring or KWallet); without one only the master password is offered. With a master password, a forgotten password cannot be recovered (the vault can only be deleted).
 - Extensions: Electron supports only part of the Chrome extension API. **uBlock Origin itself does not work here**
   (it loads but blocks nothing, so it is not offered); the built-in filter lists do that job. Simple extensions such as
   Dark Reader work. Others may not, and `.crx` files are not accepted (use the Web Store or an unpacked folder/.zip).

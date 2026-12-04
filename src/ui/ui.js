@@ -1,4 +1,4 @@
-/* global browser, ClassicTheme, ICONS, Layout, Toolbars */
+/* global browser, drawKeyButton, passwordManager, fillLogin, keyMenu, ClassicTheme, ICONS, Layout, Toolbars */
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -16,7 +16,7 @@ let addressDirty = false;
 let shownURL = null;
 
 const current = () => state.tabs.find((t) => t.id === state.activeId);
-const act = (name, arg) => browser.act(name, arg);
+const act = (name, ...args) => browser.act(name, ...args);
 
 // ---- theme ------------------------------------------------------------------
 
@@ -30,6 +30,7 @@ function applyTheme(choice, target = document.documentElement) {
 // ---- overlay: menus and dialogs -----------------------------------------------
 
 const overlay = $('overlay');
+$('keybtn').onclick = () => keyMenu();
 let overlayToken = 0;
 let overlayKind = '';
 
@@ -204,16 +205,17 @@ async function importFavorites(message = '') {
   if (!(await openOverlay('dialog'))) return;
   const sources = await act('importSources');
   const note = el('p', { id: 'importnote', textContent: message });
-  const run = async (id) => {
+  const run = async (id, what) => {
     note.textContent = 'Importing...';
-    const r = await act('importRun', id);
-    importFavorites(!r.ok ? r.error : r.found === undefined ? '' : `Added ${r.added} of ${r.found} bookmarks.`);
+    const r = await act('importRun', id, what);
+    importFavorites(!r.ok ? r.error : r.found === undefined ? '' : r.what === 'history' ? `Imported ${r.found} history entries.` : `Added ${r.added} of ${r.found} bookmarks.`);
   };
-  const list = el('div', { className: 'extlist' }, ...(sources.length ? sources.map((s) =>
-    el('div', { className: 'row' }, el('span', { textContent: s.label }), el('button', { className: 'push', textContent: 'Import', onclick: () => run(s.id) })))
+  const list = el('div', { className: 'extlist' }, ...(sources.length ? sources.map((s) => el('div', { className: 'row' }, el('span', { textContent: s.label }),
+    el('button', { className: 'push', textContent: 'Bookmarks', disabled: !s.bookmarks, onclick: () => run(s.id, 'bookmarks') }),
+    el('button', { className: 'push', textContent: 'History', disabled: !s.history, onclick: () => run(s.id, 'history') })))
     : [el('div', { className: 'empty', textContent: 'No other browsers were found.' })]));
-  dialog('Import Favorites', el('div', {}, el('p', { textContent: 'Bookmarks are added to your Favorites. Ones you already have are skipped.' }), list, note,
-    el('p', { className: 'note', textContent: 'For Firefox or any other browser, export its bookmarks (an HTML file, or a Firefox backup) and choose it with From File.' })),
+  dialog('Import from Another Browser', el('div', {}, el('p', { textContent: 'Bookmarks go to your Favorites and history is merged into yours. Nothing is changed in the other browser.' }), list, note,
+    el('p', { className: 'note', textContent: 'For other browsers, export bookmarks (an HTML file or a Firefox backup) and choose it with From File. Passwords are imported from a CSV file in Tools > Passwords.' })),
   [['From File...', () => run('file')], ['Close', closeOverlay]]);
 }
 
@@ -403,6 +405,7 @@ const commands = {
   newPrivateTab: () => act('newPrivateTab'), newPrivateWindow: () => act('newPrivateWindow'),
   toggleSiteBlocking: () => act('toggleSiteBlocking'), toggleSitePopups: () => act('toggleSitePopups'),
   search: () => act('navigate', engines[settings.search].url.split('/').slice(0, 3).join('/')),
+  passwords: () => passwordManager(), fillLogin: () => fillLogin(),
   customize: () => Toolbars.customize(), extensions: () => extensions(), downloads: downloadsWindow, importFavorites: () => importFavorites(),
   checkUpdates: () => act(settings.update?.state === 'ready' ? 'installUpdate' : 'checkUpdates'),
   findBar: async () => { await closeOverlay(); await Toolbars.showFind(true); await act('focusUI'); $('findtext').focus(); $('findtext').select(); },
@@ -432,7 +435,7 @@ const menus = {
     item('Stop', 'stop'), item('Refresh', 'reload', 'F5'), '-',
     item('Zoom In', 'zoomIn', 'Ctrl++'), item('Zoom Out', 'zoomOut', 'Ctrl+-'), item('Actual Size', 'zoomReset', 'Ctrl+0'), '-',
     item('Reader View', 'reader', 'Ctrl+Alt+R'), item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
-  Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Import Favorites...', 'importFavorites'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
+  Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Import from Another Browser...', 'importFavorites'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
     ...settings.favorites.slice(0, 25).map((f) => ({ label: f.title, run: () => act('navigate', f.url) }))],
   Tools: () => [item('Delete Browsing History...', 'clearData', 'Ctrl+Shift+Del'), '-',
     { label: 'Block Ads on This Site', checked: !!current()?.site && !current().siteBlockingOff, disabled: !current()?.site, run: () => act('toggleSiteBlocking') },
@@ -440,7 +443,7 @@ const menus = {
     { label: 'Dark Mode', checked: settings.darkMode, run: save({ darkMode: !settings.darkMode }) },
     { label: 'Theme  ▸', run: () => choiceMenu('theme', themeData.themes) },
     { label: 'Color  ▸', run: () => choiceMenu('colour', [{ id: 'default', name: 'Default' }, ...themeData.colours]) },
-    item('Manage Extensions...', 'extensions'), item('Downloads', 'downloads', 'Ctrl+J'),
+    item('Passwords...', 'passwords', 'Ctrl+Shift+K'), item('Manage Extensions...', 'extensions'), item('Downloads', 'downloads', 'Ctrl+J'),
     { label: 'Open Settings Folder', run: () => act('openProfile') }, '-',
     item('Internet Options...', 'preferences', 'Ctrl+,')],
   Help: () => [...(settings.updatesSupported ? [{ label: settings.update?.state === 'ready' ? `Restart to Install ${settings.update.version}` : 'Check for Updates', run: commands.checkUpdates }, '-'] : []), { label: 'About HyperXplorer', run: about }],
@@ -533,10 +536,12 @@ function render() {
   $('privbadge').hidden = !t.private;
   $('blocked').textContent = !t.site ? 'Blocking: n/a' : t.siteBlockingOff ? 'Blocking off' : `${t.blocked} blocked`;
   Toolbars.state();
+  drawKeyButton(t);
   // Keep what the user is typing, unless the tab or its address changed.
   const key = `${t.id} ${t.url}`;
   if (key !== shownURL) { shownURL = key; addressDirty = false; }
   if (!addressDirty && $('address').value !== t.url) $('address').value = t.url;
+  $('keybtn').style.backgroundImage = `url("${ICONS.key}")`;
   $('addressicon').src = t.icon || ICONS.page;
   document.body.classList.toggle('busy', t.loading);
   $('zoom').textContent = t.zoom + '%';
@@ -621,3 +626,13 @@ async function start() {
 }
 
 start();
+
+// Dropping files on the toolbars opens them in tabs, instead of the toolbar window navigating away.
+addEventListener('dragover', (e) => { e.preventDefault(); });
+addEventListener('drop', (e) => {
+  e.preventDefault();
+  for (const file of [...(e.dataTransfer?.files || [])].slice(0, 10)) {
+    const p = browser.pathOf(file);
+    if (p) act('openPath', p);
+  }
+});

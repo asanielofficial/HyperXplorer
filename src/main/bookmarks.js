@@ -79,10 +79,9 @@ function parse(buf, name = '') {
 
 const parseFile = (file) => parse(fs.readFileSync(file), path.basename(file));
 
-// Bookmark files of browsers installed here.
+// Browser profiles installed here: where their bookmarks and history live.
 function detect(home = os.homedir(), env = process.env, platform = process.platform) {
   const found = [];
-  const add = (label, file) => { if (fs.existsSync(file)) found.push({ id: file, label, file }); };
   const dirs = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
   const chrome = platform === 'win32'
     ? { Chrome: 'Google/Chrome/User Data', Edge: 'Microsoft/Edge/User Data', Brave: 'BraveSoftware/Brave-Browser/User Data', Chromium: 'Chromium/User Data', Vivaldi: 'Vivaldi/User Data' }
@@ -90,16 +89,22 @@ function detect(home = os.homedir(), env = process.env, platform = process.platf
   const base = platform === 'win32' ? (env.LOCALAPPDATA || path.join(home, 'AppData/Local')) : path.join(home, '.config');
   for (const [name, rel] of Object.entries(chrome)) {
     const root = path.join(base, rel);
-    for (const p of dirs(root).filter((d) => d === 'Default' || /^Profile \d+$/.test(d))) add(`${name} (${p})`, path.join(root, p, 'Bookmarks'));
+    for (const p of dirs(root).filter((d) => d === 'Default' || /^Profile \d+$/.test(d))) {
+      const dir = path.join(root, p);
+      const file = path.join(dir, 'Bookmarks'), history = path.join(dir, 'History');
+      if (fs.existsSync(file) || fs.existsSync(history)) found.push({ id: dir, kind: 'chrome', label: `${name} (${p})`, dir, file: fs.existsSync(file) ? file : '', history: fs.existsSync(history) ? history : '' });
+    }
   }
   const ff = platform === 'win32'
     ? [path.join(env.APPDATA || path.join(home, 'AppData/Roaming'), 'Mozilla/Firefox/Profiles')]
     : ['.mozilla/firefox', 'snap/firefox/common/.mozilla/firefox', '.var/app/org.mozilla.firefox/.mozilla/firefox'].map((p) => path.join(home, p));
   for (const root of ff) {
     for (const profile of dirs(root)) {
-      const backups = path.join(root, profile, 'bookmarkbackups');
+      const dir = path.join(root, profile);
+      const backups = path.join(dir, 'bookmarkbackups');
       const latest = dirs(backups).filter((f) => /\.jsonlz4$/.test(f)).sort().pop();
-      if (latest) add(`Firefox (${profile.replace(/^[^.]*\./, '') || profile})`, path.join(backups, latest));
+      const history = path.join(dir, 'places.sqlite');
+      if (latest || fs.existsSync(history)) found.push({ id: dir, kind: 'firefox', label: `Firefox (${profile.replace(/^[^.]*\./, '') || profile})`, dir, file: latest ? path.join(backups, latest) : '', history: fs.existsSync(history) ? history : '' });
     }
   }
   return found;

@@ -29,6 +29,7 @@ const ICONS = (() => {
     options: svg('<circle cx="12" cy="12" r="7" fill="none" stroke="#667" stroke-width="4" stroke-dasharray="3.200 2.300"/><circle cx="12" cy="12" r="5" fill="#cdd3dc" stroke="#445"/><circle cx="12" cy="12" r="2" fill="#fff" stroke="#445"/>'),
     shield: svg('<path d="M12 2l8 3v6c0 5-3.500 9-8 11-4.500-2-8-6-8-11V5z" fill="#3b7dd8" stroke="#16365c"/><path d="M12 2v20c-4.500-2-8-6-8-11V5z" fill="#1f5fa8"/><path d="M8.500 12l2.500 2.500 4.500-5" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>'),
     privatetab: svg('<path d="M4 4h13v16H4z" fill="#555" stroke="#222"/><path d="M6 10h9M7 8l1.500-3h4L14 8z" fill="#ddd" stroke="#ddd"/><circle cx="8.500" cy="14" r="2" fill="none" stroke="#fff" stroke-width="1.400"/><circle cx="12.500" cy="14" r="2" fill="none" stroke="#fff" stroke-width="1.400"/><circle cx="17" cy="17" r="6" fill="#2f8f3a"/><path d="M17 14v6M14 17h6" stroke="#fff" stroke-width="2"/>'),
+    key: svg('<circle cx="8" cy="12" r="5" fill="#f6c21c" stroke="#7a6320" stroke-width="1.800"/><circle cx="8" cy="12" r="1.800" fill="#fff" stroke="#7a6320"/><path d="M13 12h9M19 12v4M16 12v3" fill="none" stroke="#7a6320" stroke-width="2.200"/>'),
     lock: svg('<path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="#7a6320" stroke-width="2.200"/><rect x="5" y="11" width="14" height="10" fill="#f6c21c" stroke="#7a6320"/>'),
   };
 })();

@@ -17,6 +17,7 @@
       </span>
     </div>
     <div id="dock-top" class="dock"></div>
+    <div id="infobar" hidden></div>
     <div id="middle">
       <div id="dock-left" class="dock side"></div>
       <aside id="explorer" hidden>
@@ -38,6 +39,7 @@
     <form class="bar" data-bar="address" id="addressrow"><div class="grip"></div>
       <label for="address">Address</label><span id="privbadge" hidden>InPrivate</span>
       <div class="field"><img id="addressicon" alt=""><input id="address" spellcheck="false" autocomplete="off"></div>
+      <button class="tool" id="keybtn" type="button" hidden aria-label="Passwords"></button>
       <button class="tool" id="go" type="submit">Go</button>
     </form>
     <div class="bar" data-bar="tabs"><div class="grip"></div><div id="tabs" role="tablist"></div><button class="tool" id="newtab" title="New Tab (Ctrl+T)">+</button></div>
@@ -62,6 +64,7 @@
   <script src="../shared/brand.js"></script>
   <script src="icons.js"></script>
   <script src="toolbars.js"></script>
+  <script src="passwords.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>

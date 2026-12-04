@@ -51,4 +51,20 @@ img,video,svg{max-width:100%;height:auto}a{color:var(--wave)}pre{overflow:auto}b
 </style></head><body><main><h1>${esc(art.title || '')}</h1><div class="by">${esc(art.byline || '')} <a href="${esc(art.url)}">Original page</a></div><hr>${art.content}</main></body></html>`;
 }
 
-module.exports = { home, error, reader };
+const ICON = {
+  folder: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1 3h5l1.500 1.500H15V13H1z" fill="#e8b830" stroke="#8a6a00"/></svg>',
+  file: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 1h7l3 3v11H3z" fill="#fff" stroke="#667"/><path d="M10 1v3h3" fill="none" stroke="#667"/></svg>',
+};
+const size = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n > 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' bytes');
+
+// A folder shown like Explorer's details view. entries: [{ name, url, folder, size, modified }]
+function folder(theme, { path: dirPath, parent, entries, sort = 'name', dir = 'asc', truncated = false }) {
+  const key = { name: (e) => e.name.toLowerCase(), size: (e) => e.size || 0, modified: (e) => e.modified || 0, type: (e) => (e.folder ? '' : (e.name.split('.').pop() || '').toLowerCase()) }[sort] || ((e) => e.name.toLowerCase());
+  const sorted = [...entries].sort((a, b) => (a.folder === b.folder ? 0 : a.folder ? -1 : 1) || (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0) * (dir === 'desc' ? -1 : 1));
+  const head = (id, label) => `<th><a href="?sort=${id}&dir=${sort === id && dir === 'asc' ? 'desc' : 'asc'}">${label}${sort === id ? (dir === 'asc' ? ' &#9650;' : ' &#9660;') : ''}</a></th>`;
+  const rows = sorted.map((e) => `<tr><td><a href="${esc(e.url)}">${e.folder ? ICON.folder : ICON.file} ${esc(e.name)}</a></td><td class="r">${e.folder ? '' : size(e.size || 0)}</td><td>${e.folder ? 'Folder' : esc((e.name.includes('.') ? e.name.split('.').pop().toUpperCase() + ' file' : 'File'))}</td><td>${e.modified ? new Date(e.modified).toLocaleString() : ''}</td></tr>`).join('');
+  return shell(`Folder: ${dirPath}`, theme, `<header><h1>${ICON.folder} ${esc(dirPath)}</h1></header><style>main{max-width:none}table{border-collapse:collapse;width:100%}th{text-align:left;background:var(--face);border:1px solid var(--border);padding:2px 8px}td{padding:2px 8px;border-bottom:1px solid var(--face);white-space:nowrap}td.r{text-align:right}tr:hover td{background:var(--selection,#cde);}td a{text-decoration:none;color:var(--text)}th a{color:var(--text);text-decoration:none}</style><main>
+${parent ? `<p><a href="${esc(parent)}">&#8593; Up one level</a></p>` : ''}<table><tr>${head('name', 'Name')}${head('size', 'Size')}${head('type', 'Type')}${head('modified', 'Modified')}</tr>${rows || '<tr><td colspan="4">This folder is empty.</td></tr>'}</table>${truncated ? '<p>Only the first entries are shown.</p>' : ''}</main>`);
+}
+
+module.exports = { home, error, reader, folder };
