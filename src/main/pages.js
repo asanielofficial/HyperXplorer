@@ -32,7 +32,13 @@ ${isPrivate ? '<fieldset><legend>InPrivate Browsing is turned on</legend><p>Page
 <h3>Favorites</h3>${favs ? `<ul>${favs}</ul>` : '<p>Press Ctrl+D on any page to add it here.</p>'}</main>`);
 }
 
-function error(theme, url, reason) {
+function error(theme, url, reason, insecure = '') {
+  if (/^http:\/\//i.test(insecure)) {
+    return shell('Secure connection not available', theme, `<header><h1>This site does not offer a secure connection</h1></header><main>
+<p>HTTPS-only mode tried <code>${esc(url)}</code> and could not connect (${esc(reason)}).</p>
+<p>If you continue, anything you send or receive can be read by others on the network. Do not enter passwords or personal details.</p>
+<p><a href="${esc(insecure)}">Continue to the unencrypted page</a> (allowed for this site for two minutes)</p></main>`);
+  }
   const retry = /^(https?|file):/i.test(url) ? `<p><a href="${esc(url)}">Try again</a></p>` : '';
   return shell('Cannot display the page', theme, `<header><h1>The page cannot be displayed</h1></header><main>
 <p><code>${esc(url)}</code></p><p>Error: <b>${esc(reason)}</b></p>

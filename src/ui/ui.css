@@ -274,3 +274,6 @@ input[type="checkbox"]:checked::after { content: ""; position: absolute; left: 3
 .meter div { height: 100%; width: 0; }
 .meterlabel { min-width: 70px; }
 .dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+
+.tab .sound { width: 16px; height: 16px; padding: 0; font-size: 11px; line-height: 1; flex: none; background: none; border: 0; }
+.tab.pinned .sound { display: none; }

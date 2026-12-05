@@ -15,6 +15,7 @@
     openFile: ['Open File', ['Ctrl+O']], savePage: ['Save Page As', ['Ctrl+S']], print: ['Print', ['Ctrl+P']], viewSource: ['View Source', ['Ctrl+U']],
     zoomIn: ['Zoom In', ['Ctrl+=', 'Ctrl++']], zoomOut: ['Zoom Out', ['Ctrl+-']], zoomReset: ['Actual Size', ['Ctrl+0']],
     fullscreen: ['Full Screen', ['F11']], devTools: ['Developer Tools', ['Ctrl+Shift+I', 'F12']],
+    screenshot: ['Screenshot', ['Ctrl+Shift+S']], pip: ['Picture in Picture', ['Ctrl+Alt+P']],
     clearData: ['Delete Browsing History', ['Ctrl+Shift+Delete']], preferences: ['Internet Options', ['Ctrl+,']],
   };
 

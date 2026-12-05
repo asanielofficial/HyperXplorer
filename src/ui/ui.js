@@ -1,4 +1,4 @@
-/* global browser, drawKeyButton, passwordManager, fillLogin, keyMenu, ClassicTheme, ICONS, Layout, Toolbars */
+/* global browser, sitePermissions, drawKeyButton, passwordManager, fillLogin, keyMenu, ClassicTheme, ICONS, Layout, Toolbars */
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -330,6 +330,7 @@ async function preferences(page = 'themes') {
       };
       body.append(check('Block ads', 'blockAds'), check('Block trackers', 'blockTrackers'),
         check('Block cookie banners and other annoyances (can break some sites)', 'blockAnnoyances'), check('Block pop-ups I did not ask for', 'blockPopups'),
+        check('HTTPS-only: open web sites securely, and warn before using plain http', 'httpsOnly'), check('Delete history, cookies and temporary files when I close the browser', 'clearOnExit'),
         status, update,
         el('div', { className: 'sitelists' }, sites('Blocking is off for', 'allowSites'), sites('Pop-ups allowed from', 'popupSites')));
     } else {
@@ -405,6 +406,8 @@ const commands = {
   newPrivateTab: () => act('newPrivateTab'), newPrivateWindow: () => act('newPrivateWindow'),
   toggleSiteBlocking: () => act('toggleSiteBlocking'), toggleSitePopups: () => act('toggleSitePopups'),
   search: () => act('navigate', engines[settings.search].url.split('/').slice(0, 3).join('/')),
+  screenshot: () => act('screenshot', 'visible'), screenshotFull: () => act('screenshot', 'full'), screenshotCopy: () => act('screenshot', 'copy'), pip: () => act('pip'),
+  sitePermissions: () => sitePermissions(),
   passwords: () => passwordManager(), fillLogin: () => fillLogin(),
   customize: () => Toolbars.customize(), extensions: () => extensions(), downloads: downloadsWindow, importFavorites: () => importFavorites(),
   checkUpdates: () => act(settings.update?.state === 'ready' ? 'installUpdate' : 'checkUpdates'),
@@ -426,7 +429,7 @@ const save = (patch) => () => browser.save(patch);
 const menus = {
   File: () => [item('New Tab', 'newTab', 'Ctrl+T'), item('New Private Tab', 'newPrivateTab', 'Ctrl+Shift+P'), item('New Private Window', 'newPrivateWindow', 'Ctrl+Shift+N'),
     item('Close Tab', 'closeTab', 'Ctrl+W'), '-',
-    item('Open...', 'openFile', 'Ctrl+O'), item('Save As...', 'savePage', 'Ctrl+S'), item('Save as PDF...', 'savePDF'), item('Search Tabs...', 'tabSearch', 'Ctrl+Shift+A'), item('Print...', 'print', 'Ctrl+P'), '-',
+    item('Open...', 'openFile', 'Ctrl+O'), item('Save As...', 'savePage', 'Ctrl+S'), item('Save as PDF...', 'savePDF'), item('Search Tabs...', 'tabSearch', 'Ctrl+Shift+A'), item('Print...', 'print', 'Ctrl+P'), item('Screenshot...', 'screenshot', 'Ctrl+Shift+S'), item('Screenshot of Whole Page...', 'screenshotFull'), item('Copy Screenshot', 'screenshotCopy'), '-',
     { label: 'Exit', run: () => act('close') }],
   Edit: () => [...[['Undo', 'undo', 'Ctrl+Z'], ['Cut', 'cut', 'Ctrl+X'], ['Copy', 'copy', 'Ctrl+C'], ['Paste', 'paste', 'Ctrl+V'], ['Select All', 'selectAll', 'Ctrl+A']]
     .map(([label, what, key]) => ({ label, key, run: () => act('edit', what) })), '-', item('Find on This Page...', 'findBar', 'Ctrl+F')],
@@ -434,7 +437,7 @@ const menus = {
     { label: 'Layouts...', run: () => Toolbars.layouts() }, '-',
     item('Stop', 'stop'), item('Refresh', 'reload', 'F5'), '-',
     item('Zoom In', 'zoomIn', 'Ctrl++'), item('Zoom Out', 'zoomOut', 'Ctrl+-'), item('Actual Size', 'zoomReset', 'Ctrl+0'), '-',
-    item('Reader View', 'reader', 'Ctrl+Alt+R'), item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
+    item('Reader View', 'reader', 'Ctrl+Alt+R'), item('Picture in Picture', 'pip', 'Ctrl+Alt+P'), item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
   Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Import from Another Browser...', 'importFavorites'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
     ...settings.favorites.slice(0, 25).map((f) => ({ label: f.title, run: () => act('navigate', f.url) }))],
   Tools: () => [item('Delete Browsing History...', 'clearData', 'Ctrl+Shift+Del'), '-',
@@ -443,7 +446,7 @@ const menus = {
     { label: 'Dark Mode', checked: settings.darkMode, run: save({ darkMode: !settings.darkMode }) },
     { label: 'Theme  ▸', run: () => choiceMenu('theme', themeData.themes) },
     { label: 'Color  ▸', run: () => choiceMenu('colour', [{ id: 'default', name: 'Default' }, ...themeData.colours]) },
-    item('Passwords...', 'passwords', 'Ctrl+Shift+K'), item('Manage Extensions...', 'extensions'), item('Downloads', 'downloads', 'Ctrl+J'),
+    item('Passwords...', 'passwords', 'Ctrl+Shift+K'), item('Site Permissions...', 'sitePermissions'), item('Manage Extensions...', 'extensions'), item('Downloads', 'downloads', 'Ctrl+J'),
     { label: 'Open Settings Folder', run: () => act('openProfile') }, '-',
     item('Internet Options...', 'preferences', 'Ctrl+,')],
   Help: () => [...(settings.updatesSupported ? [{ label: settings.update?.state === 'ready' ? `Restart to Install ${settings.update.version}` : 'Check for Updates', run: commands.checkUpdates }, '-'] : []), { label: 'About HyperXplorer', run: about }],
@@ -508,10 +511,12 @@ function render() {
   const t = current();
   const strip = $('tabs');
   strip.replaceChildren(...state.tabs.map((tab) => {
+    const sound = el('button', { className: 'tool sound', textContent: tab.muted ? '🔇' : '🔊', title: tab.muted ? 'Unmute Tab' : 'Mute Tab' });
+    sound.onclick = (e) => { e.stopPropagation(); act('muteTab', tab.id); };
     const close = el('button', { className: 'tool', textContent: '×', title: 'Close Tab (Ctrl+W)' });
     close.onclick = (e) => { e.stopPropagation(); act('closeTab', tab.id); };
     const node = el('div', { className: 'tab' + (tab.id === state.activeId ? ' on' : '') + (tab.private ? ' private' : '') + (tab.pinned ? ' pinned' : ''), role: 'tab', tabIndex: 0, title: tab.title },
-      el('img', { src: tab.icon || ICONS.page, alt: '' }), el('span', { textContent: tab.title }), close);
+      el('img', { src: tab.icon || ICONS.page, alt: '' }), el('span', { textContent: tab.title }), ...(tab.audible || tab.muted ? [sound] : []), close);
     node.onclick = () => act('selectTab', tab.id);
     node.onkeydown = (e) => { if (e.key === 'Enter') act('selectTab', tab.id); };
     node.onauxclick = (e) => { if (e.button === 1) act('closeTab', tab.id); };
@@ -522,7 +527,9 @@ function render() {
         { label: 'New Tab', run: commands.newTab }, '-',
         { label: 'Reload', run: () => { act('selectTab', tab.id); act('reload'); } },
         { label: 'Duplicate', run: () => act('duplicateTab', tab.id) },
-        { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', run: () => act('pinTab', tab.id) }, '-',
+        { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', run: () => act('pinTab', tab.id) },
+        { label: tab.muted ? 'Unmute Tab' : 'Mute Tab', run: () => act('muteTab', tab.id) },
+        { label: 'Move to New Window', disabled: state.tabs.length < 2 || tab.private, run: () => act('moveTab', tab.id) }, '-',
         { label: 'Close Tab', run: () => act('closeTab', tab.id) },
         { label: 'Close Other Tabs', disabled: state.tabs.length < 2, run: () => act('closeOthers', tab.id) },
         { label: 'Close Tabs to the Right', disabled: i === state.tabs.length - 1, run: () => act('closeRight', tab.id) }, '-',

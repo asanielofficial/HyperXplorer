@@ -80,6 +80,13 @@ nothing is installed. Extensions do not run in private tabs.
 - *Local files:* type or paste a path (`/home/me/notes.pdf`, `C:\Users\me\Documents`) in the address bar, use File > Open, drag a file onto the window, or give one on the command line. Folders show an Explorer-style sortable list; PDFs, images, audio, video and text open in the built-in viewers. The installers register HyperXplorer under "Open with" for web, PDF, image and media files.
 - *Password manager:* Tools > Passwords (Ctrl+Shift+K). Logins are kept in an AES-256-GCM encrypted vault in the settings folder, protected either by a **master password** (never stored; scrypt) or by the **operating system keychain**, as you choose. An IE-style bar offers to save or update a login after you sign in (never in private tabs, and "Never for this site" is remembered). A key button in the address bar fills a login (Ctrl+Shift+L), and with exactly one saved login a click on the page fills it. On sign-up forms it can suggest a strong password. The manager has search, add/edit, copy, a generator with a strength meter, weak/reused flags, auto-lock, and CSV import (Chrome, Edge, Firefox, Bitwarden formats) and export. Export is plain text, so delete the file after use. Passwords are filled only on the exact site they were saved for, and only on HTTPS (or localhost).
 
+**Tabs, page tools and privacy (0.9):**
+- *Tabs:* a tab playing sound shows a speaker button (click to mute); the tab menu also has Mute Tab and Move to New Window (private tabs stay in their window).
+- *Screenshots:* File > Screenshot (Ctrl+Shift+S) saves the visible page as PNG, "Screenshot of Whole Page" captures it all (up to 16000 pixels tall), and Copy Screenshot puts the visible page on the clipboard. View > Picture in Picture (Ctrl+Alt+P) pops the playing video out into a small window.
+- *HTTPS-only:* Internet Options > Privacy. Web addresses typed or followed as http are opened as https first. If the site has no secure version you get a warning page with a "continue" link, which lets that site through for two minutes. Local addresses, IP numbers and one-word names are left alone.
+- *Site permissions:* when a site asks for your camera, microphone, location or notifications, tick "Remember my choice" to stop the question coming back. Tools > Site Permissions lists and forgets those choices. Private tabs never remember.
+- *Clear on exit:* the same Privacy page can delete history, cookies and cached files each time you close the browser (the start-up tabs and Favorites are kept, and passwords are untouched).
+
 **Branding (0.7):** the logo is a black-and-violet pair of scimitar blades forming the X, ringed by a gold orbit. It is the app icon, the title-bar icon and the spinner (the ring turns while a page loads). Everything is drawn from `src/shared/brand.js`; `npm run brand` redraws the files in `brand/` (see `brand/brand-sheet.png` for colours and usage).
 
 **Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
@@ -96,7 +103,6 @@ again when you change colors there. The Color tint is a JavaScript port in `src/
   Dark Reader work. Others may not, and `.crx` files are not accepted (use the Web Store or an unpacked folder/.zip).
 - Ad blocking uses downloaded filter lists, not uBlock Origin itself. It is not as thorough (no YouTube ad handling, for example).
 - The pop-up blocker allows a pop-up only if you clicked or pressed a key within the last two seconds.
-- Downloads have no manager; progress shows in the status bar.
 - DRM video (Netflix and similar) will not play in stock Electron.
 - Some sign-in pages, Google's among them, may refuse embedded browsers.
 - Self-update works only for the Windows installer and the Linux AppImage (not the portable build, macOS or a source checkout), and only for releases you have *published* (not left as drafts) on GitHub. Windows builds are unsigned, so SmartScreen may warn.

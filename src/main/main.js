@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session, protocol, dialog, clipboard, shell, screen, net, safeStorage } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, protocol, dialog, clipboard, shell, screen, net, safeStorage, nativeImage, ClipboardItem } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL, fileURLToPath } = require('url');
@@ -66,7 +66,7 @@ function tabState(t) {
     id: t.id, url: url === 'classic://home/' || url === 'about:blank' ? '' : url,
     title: wc.getTitle() || 'Blank Page', icon: t.icon, loading: t.loading,
     canGoBack: history.canGoBack(), canGoForward: history.canGoForward(), zoom: Math.round(wc.getZoomFactor() * 100),
-    private: t.private, pinned: !!t.pinned,
+    private: t.private, pinned: !!t.pinned, audible: wc.isCurrentlyAudible(), muted: wc.audioMuted,
     login: t.login?.has ? { origin: t.login.origin, host: Privacy.hostOf(t.login.origin), signup: !!t.login.signup, matches: logins.forTab(t).length, locked: vault.exists && !vault.unlocked } : null, blocked: t.blocked, site: host,
     siteBlockingOff: Privacy.matches(host, privacy().allowSites), sitePopupsAllowed: Privacy.matches(host, privacy().popupSites),
   };
@@ -139,6 +139,40 @@ async function fetchIcon(w, t, urls) {
 
 // Pages may only be sent to web addresses and our own pages.
 const webMayOpen = (url) => /^(https?|blob|data|about):/i.test(url) || /^classic:\/\/(home|error)/.test(url);
+// HTTPS-only mode: plain http addresses are tried as https. If that fails, the error page offers the http page
+// and the site is let through for a couple of minutes.
+const httpAllowed = new Map(); // host -> time until which http is fine
+function secure(t, url) {
+  if (!privacy().httpsOnly) return url;
+  const up = Privacy.upgrade(url);
+  if (!up || (httpAllowed.get(Privacy.hostOf(url)) || 0) > Date.now()) return url;
+  t.upgraded = up;
+  t.plain = url;
+  return up;
+}
+
+// A whole page as one image, by asking Chromium to draw beyond the visible area (taller than 16000 pixels is cut off).
+async function fullPageImage(wc) {
+  const dbg = wc.debugger;
+  const attach = !dbg.isAttached();
+  try {
+    if (attach) dbg.attach('1.3');
+    const m = await dbg.sendCommand('Page.getLayoutMetrics');
+    const size = m.cssContentSize || m.contentSize;
+    const r = await dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,
+      clip: { x: 0, y: 0, width: Math.ceil(size.width), height: Math.min(Math.ceil(size.height), 16000), scale: 1 } });
+    return nativeImage.createFromBuffer(Buffer.from(r.data, 'base64'));
+  } finally { if (attach) { try { dbg.detach(); } catch { /* already gone */ } } }
+}
+
+async function wipeBrowsingData() {
+  const ses = session.fromPartition(WEB);
+  await ses.clearStorageData();
+  await ses.clearCache();
+  store.set({ history: [] });
+  store.flush();
+}
+
 const GESTURES = new Set(['mouseDown', 'mouseUp', 'keyDown', 'rawKeyDown', 'char', 'touchStart', 'touchEnd']);
 
 function wire(w, t) {
@@ -146,6 +180,7 @@ function wire(w, t) {
   const up = () => update(w);
   wc.on('did-start-loading', () => { t.loading = true; up(); });
   wc.on('did-stop-loading', () => { t.loading = false; up(); });
+  wc.on('audio-state-changed', up);
   wc.on('did-start-navigation', (d) => {
     if (!d.isMainFrame || d.isSameDocument) return;
     t.icon = '';
@@ -164,8 +199,10 @@ function wire(w, t) {
   wc.on('page-favicon-updated', (_e, urls) => fetchIcon(w, t, urls));
   wc.on('did-fail-load', (_e, code, reason, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || url.startsWith('classic:')) return; // -3: stopped or replaced
-    t.failed = url;
-    wc.loadURL(`classic://error/?url=${encodeURIComponent(url)}&reason=${encodeURIComponent(reason || code)}`).catch(() => {});
+    const insecure = t.upgraded && url === t.upgraded ? t.plain : '';
+    if (insecure) httpAllowed.set(Privacy.hostOf(insecure), Date.now() + 2 * 60 * 1000);
+    t.failed = insecure || url;
+    wc.loadURL(`classic://error/?url=${encodeURIComponent(url)}&reason=${encodeURIComponent(reason || code)}${insecure ? '&insecure=' + encodeURIComponent(insecure) : ''}`).catch(() => {});
   });
   wc.on('render-process-gone', (_e, d) => send(w, 'status', `This tab stopped working (${d.reason}). Press Refresh.`));
   wc.on('update-target-url', (_e, url) => send(w, 'hover', url));
@@ -182,7 +219,13 @@ function wire(w, t) {
       selection: p.selectionText, editable: p.isEditable,
     });
   });
+  wc.on('will-redirect', (e) => {
+    const s = secure(t, e.url);
+    if (s !== e.url) { e.preventDefault(); wc.loadURL(s).catch(() => {}); }
+  });
   wc.on('will-navigate', (e) => {
+    const s = secure(t, e.url);
+    if (s !== e.url) { e.preventDefault(); wc.loadURL(s).catch(() => {}); return; }
     if (webMayOpen(e.url) || (e.url.startsWith('file:') && wc.getURL().startsWith('file:'))) return;
     e.preventDefault();
     send(w, 'status', 'Blocked a link this browser does not open: ' + e.url.slice(0, 80));
@@ -221,7 +264,7 @@ function createTab(w, { url, options, background, private: priv } = {}) {
   if (extensions && !isPrivate) extensions.chrome.addTab(view.webContents, w.win);
   if (!background || w.activeId === null) w.activeId = t.id;
   layout(w);
-  if (url) view.webContents.loadURL(url).catch(() => {});
+  if (url) view.webContents.loadURL(secure(t, url)).catch(() => {});
   update(w);
   return t;
 }
@@ -293,7 +336,7 @@ const actions = {
   navigate: (w, text) => {
     const url = pathURL(text) || toURL(text, store.data.search);
     if (!url || !active(w)) return;
-    active(w).view.webContents.loadURL(url).catch(() => {});
+    active(w).view.webContents.loadURL(secure(active(w), url)).catch(() => {});
     active(w).view.webContents.focus();
   },
   newTab: (w, url) => {
@@ -325,6 +368,53 @@ const actions = {
     t.pinned = last.pinned;
     update(w);
   },
+  muteTab: (w, id) => { const t = w.tabs.get(id ?? w.activeId); if (t) { t.view.webContents.audioMuted = !t.view.webContents.audioMuted; update(w); } },
+  moveTab: (w, id) => {
+    const t = w.tabs.get(id);
+    if (!t || w.tabs.size < 2) return;
+    if (t.private) return send(w, 'status', 'Private tabs stay in their window.');
+    const nw = createWindow();
+    nw.initial = [t.view.webContents.getURL() || store.data.home];
+    removeTab(w, id);
+  },
+  screenshot: async (w, mode = 'visible') => {
+    const wc = wcOf(w);
+    if (!wc) return;
+    try {
+      const img = mode === 'full' ? await fullPageImage(wc) : await wc.capturePage();
+      if (img.isEmpty()) return send(w, 'status', 'There is nothing to capture on this page.');
+      if (mode === 'copy') {
+        await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+        return send(w, 'status', 'Screenshot copied.');
+      }
+      const host = Privacy.hostOf(wc.getURL()) || 'page';
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+      const r = await dialog.showSaveDialog(w.win, { defaultPath: path.join(downloads.dir, `Screenshot ${host} ${stamp}.png`), filters: [{ name: 'PNG image', extensions: ['png'] }] });
+      if (r.canceled || !r.filePath) return;
+      fs.writeFileSync(r.filePath, img.toPNG());
+      send(w, 'status', 'Saved ' + path.basename(r.filePath));
+    } catch (e) { send(w, 'status', 'Could not take the screenshot: ' + e.message); }
+  },
+  pip: async (w) => {
+    const wc = wcOf(w);
+    if (!wc || wc.getURL().startsWith('classic:')) return;
+    const r = await wc.executeJavaScript(`(async () => {
+      if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return 'exit'; }
+      const area = (v) => v.videoWidth * v.videoHeight;
+      const v = [...document.querySelectorAll('video')].filter((x) => x.readyState > 0 && !x.disablePictureInPicture).sort((a, b) => (a.paused - b.paused) || (area(b) - area(a)))[0];
+      if (!v) return 'none';
+      await v.requestPictureInPicture();
+      return 'ok';
+    })().catch((e) => 'error')`, true).catch(() => 'error');
+    send(w, 'status', { ok: 'Video is in a small window.', exit: 'Video is back in the page.', none: 'There is no video on this page.' }[r] || 'This video cannot be shown in a small window.');
+    return { result: r };
+  },
+  permList: () => Object.entries(store.data.sitePerms || {}).map(([key, value]) => {
+    const i = key.lastIndexOf(' ');
+    return { key, origin: key.slice(0, i), permission: key.slice(i + 1), value };
+  }).sort((a, b) => a.origin.localeCompare(b.origin)),
+  permRemove: (_w, key) => { const p = { ...(store.data.sitePerms || {}) }; delete p[key]; store.set({ sitePerms: p }); },
+  permClear: () => { store.set({ sitePerms: {} }); },
   savePDF: async (w) => {
     const wc = wcOf(w);
     if (!wc || wc.getURL().startsWith('classic:')) return;
@@ -687,7 +777,7 @@ function setupSession(ses) {
     const isPrivate = ses === session.fromPartition(PRIVATE);
     const html = u.host === 'home' ? pages.home(theme(), store.data, { private: isPrivate })
       : u.host === 'reader' ? (readers.has(u.pathname.slice(1)) ? pages.reader(theme(), readers.get(u.pathname.slice(1))) : null)
-      : u.host === 'error' ? pages.error(theme(), u.searchParams.get('url') || '', u.searchParams.get('reason') || '')
+      : u.host === 'error' ? pages.error(theme(), u.searchParams.get('url') || '', u.searchParams.get('reason') || '', u.searchParams.get('insecure') || '')
         : null;
     return html === null ? new Response('Not found', { status: 404 })
       : new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
@@ -696,15 +786,25 @@ function setupSession(ses) {
   const askable = { media: 'use your camera or microphone', geolocation: 'know your location', notifications: 'show notifications', 'clipboard-read': 'read your clipboard' };
   const granted = new Set(); // forgotten when the browser closes
   const origin = (u) => { try { return new URL(u).origin; } catch { return ''; } };
-  ses.setPermissionCheckHandler((_wc, permission, from) => harmless.includes(permission) || granted.has(`${origin(from)} ${permission}`));
+  const isPrivate = ses === session.fromPartition(PRIVATE);
+  // Choices ticked "Remember" are kept on disk for normal tabs (Tools > Site Permissions lists and forgets them).
+  const remembered = (from, permission) => (isPrivate ? '' : (store.data.sitePerms || {})[`${from} ${permission}`] || '');
+  ses.setPermissionCheckHandler((_wc, permission, from) => harmless.includes(permission) || granted.has(`${origin(from)} ${permission}`) || remembered(origin(from), permission) === 'allow');
   ses.setPermissionRequestHandler(async (wc, permission, callback, details) => {
     if (harmless.includes(permission)) return callback(true);
     const from = origin(details.requestingUrl);
     const w = owners.get(wc.id) || lastFocused;
     if (!askable[permission] || !from || !live(w)) return callback(false);
+    const known = remembered(from, permission);
+    if (known) return callback(known === 'allow');
     const r = await dialog.showMessageBox(w.win, {
       type: 'question', buttons: ['Allow', 'Block'], defaultId: 1, cancelId: 1, message: `Allow ${from} to ${askable[permission]}?`,
+      ...(isPrivate ? {} : { checkboxLabel: 'Remember my choice for this site' }),
     });
+    if (r.checkboxChecked && !isPrivate) {
+      const all = { ...(store.data.sitePerms || {}), [`${from} ${permission}`]: r.response === 0 ? 'allow' : 'block' };
+      store.set({ sitePerms: Object.fromEntries(Object.entries(all).slice(-500)) });
+    }
     if (r.response === 0) granted.add(`${from} ${permission}`);
     callback(r.response === 0);
   });
@@ -799,9 +899,9 @@ else {
 
   handle('init', (w) => {
     if (!w.tabs.size) {
-      const first = !w.private && !restored;
+      const first = !w.private && !restored && !w.initial;
       if (first) restored = true;
-      const urls = w.private ? [store.data.home] : startupURLs(first);
+      const urls = w.initial || (w.private ? [store.data.home] : startupURLs(first));
       const asked = !w.private && first ? startURL(process.argv) : '';
       const pins = first && Array.isArray(store.data.pinned) ? store.data.pinned.slice(0, 20) : [];
       pins.forEach((url) => { createTab(w, { url, background: true }).pinned = true; });
@@ -909,5 +1009,12 @@ else {
     app.on('activate', () => { if (!windows.size) createWindow(); });
   });
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', () => { saveSession(); store?.flush(); });
+  let wiped = false;
+  app.on('before-quit', (e) => {
+    saveSession(); store?.flush();
+    if (wiped || !store || !privacy().clearOnExit) return;
+    e.preventDefault();
+    wiped = true;
+    Promise.race([wipeBrowsingData(), new Promise((r) => setTimeout(r, 5000))]).catch(() => {}).finally(() => app.quit());
+  });
 }

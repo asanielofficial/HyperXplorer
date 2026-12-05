@@ -231,3 +231,14 @@ test('vault: master password and keychain modes, wrong password, tampering', asy
   await assert.rejects(new Vault(path.join(dir, 'n.json'), { isEncryptionAvailable: () => false }, fast).create('keychain'), /no secure keychain/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('https-only upgrades only addresses that can have a certificate', () => {
+  const P = require('../src/shared/privacy');
+  assert.equal(P.upgrade('http://example.com/a?b=1#c'), 'https://example.com/a?b=1#c');
+  assert.equal(P.upgrade('http://example.com:80/'), 'https://example.com/');
+  assert.equal(P.upgrade('https://example.com/'), '');
+  for (const u of ['http://localhost:3000/', 'http://127.0.0.1/', 'http://192.168.1.5/', 'http://printer/', 'http://nas.local/', 'http://[::1]/', 'file:///x', 'nonsense']) assert.equal(P.upgrade(u), '', u);
+  assert.equal(P.normalize({ httpsOnly: true, clearOnExit: true }).httpsOnly, true);
+  assert.equal(P.normalize({}).clearOnExit, false);
+  assert.equal(P.normalize({ httpsOnly: 'yes' }).httpsOnly, false);
+});
