@@ -30,6 +30,13 @@ const Toolbars = (() => {
     for (const dock of Layout.DOCKS) {
       const rows = t.docks[dock].map((row) => row.filter((bar) => !off(bar))).filter((row) => row.length);
       const side = dock === 'left' || dock === 'right';
+      // Bars sit snug against each other. The spare width of a row goes to the bars that can use it (tabs, address, links);
+      // the menu bar only takes it when nothing else in the row wants it, and failing that the last bar does.
+      for (const row of rows) {
+        const wants = row.filter((bar) => ['tabs', 'address', 'links'].includes(bar));
+        const grow = wants.length ? wants : row.includes('menu') ? ['menu'] : [row[row.length - 1]];
+        for (const bar of row) barNode[bar].dataset.grow = grow.includes(bar) ? '1' : '';
+      }
       $('dock-' + dock).replaceChildren(...rows.map((row) => el('div', { className: 'barrow' }, ...row.flatMap((bar, i) => {
         barNode[bar].dataset.dock = dock;
         // A bar the person has sized keeps that width; the others share what is left.
@@ -55,7 +62,7 @@ const Toolbars = (() => {
       if (config().locked || e.button !== 0) return;
       const a = barNode[before], b = barNode[after];
       // Whichever bar is the one that stretches soaks up the change, so the other one is the one that gets a width.
-      const stretchy = (n) => n.dataset.bar === 'menu' || n.dataset.bar === 'address' || n.dataset.bar === 'links';
+      const stretchy = (n) => n.dataset.grow === '1';
       const target = stretchy(a) && !stretchy(b) ? b : a;
       const sign = target === a ? 1 : -1;
       const start = target.getBoundingClientRect().width, x0 = e.clientX;

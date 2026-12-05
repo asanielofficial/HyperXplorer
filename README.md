@@ -61,6 +61,7 @@ appear on the **Extensions** bar, which you can move like any other (View > Tool
 nothing is installed. Extensions do not run in private tabs.
 
 **Upkeep (0.5):**
+- *Toolbars snap together:* bars in a row stay snug against each other at any window width. The spare room goes to the Tab Bar, Address Bar or Links (the Menu Bar only takes it when nothing else in its row can use it).
 - *Resize toolbars:* where bars share a row, drag the boundary between them to set a width (double-click to reset). It is saved with the layout.
 - *Start with:* Internet Options > General chooses your home page, the tabs from last time (private tabs are never kept), or a list of pages.
 - *Downloads:* choose the folder (or ask each time) in Internet Options > General; Tools > Downloads (Ctrl+J) lists them with Open, Show and Cancel.

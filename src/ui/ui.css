@@ -164,7 +164,7 @@ input[type="radio"]:checked { background: radial-gradient(circle, var(--text) 0 
 .hsplit { flex: none; width: 5px; cursor: col-resize; border-left: 1px solid var(--shadow); box-shadow: inset 1px 0 var(--edge); touch-action: none; }
 .hsplit:hover, .hsplit.drag { background: var(--shadow); opacity: .5; }
 .locked .hsplit { cursor: default; pointer-events: none; }
-.bar[data-bar="menu"], .bar[data-bar="address"], .bar[data-bar="links"] { flex: 1 1 auto; }
+.bar[data-grow="1"] { flex-grow: 1; }
 .bar[data-bar="address"] { flex-basis: 260px; }
 .bar[data-bar="links"] { flex-basis: 160px; }
 browser-action-list { display: flex; gap: 1px; align-items: center; }
@@ -174,7 +174,6 @@ browser-action-list::part(action) { width: 22px; height: 22px; border-radius: 0;
 .extlist .row { display: flex; align-items: center; gap: 8px; padding: 2px 4px; }
 .extlist .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .extlist .empty { padding: 8px; color: GrayText; }
-.bar:last-child[data-bar="buttons"] { flex-grow: 1; }
 .grip { align-self: stretch; flex: none; width: 7px; margin: 1px 2px 1px 0; cursor: move; touch-action: none;
   border-left: 3px double var(--shadow); border-right: 1px solid var(--edge); }
 .locked .grip { display: none; }
