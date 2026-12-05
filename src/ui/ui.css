@@ -276,3 +276,12 @@ input[type="checkbox"]:checked::after { content: ""; position: absolute; left: 3
 
 .tab .sound { width: 16px; height: 16px; padding: 0; font-size: 11px; line-height: 1; flex: none; background: none; border: 0; }
 .tab.pinned .sound { display: none; }
+
+/* tab groups and split view */
+#shots { position: absolute; inset: 0; }
+#shots img { position: absolute; }
+.grouptag { flex: none; height: 17px; min-width: 14px; max-width: 110px; margin: 0 2px 0 3px; padding: 0 6px; border: 0; border-radius: 8px; color: #fff; font-size: 11px; line-height: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: center; text-shadow: 0 0 2px #0008; }
+.grouptag.collapsed { opacity: .8; }
+.tab.grouped { box-shadow: inset 0 3px var(--group); }
+.tab.split.left { border-right: 2px solid var(--selection, #36c); }
+.tab.split.right { border-left: 2px solid var(--selection, #36c); }

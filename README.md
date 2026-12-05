@@ -88,6 +88,12 @@ nothing is installed. Extensions do not run in private tabs.
 - *Site permissions:* when a site asks for your camera, microphone, location or notifications, tick "Remember my choice" to stop the question coming back. Tools > Site Permissions lists and forgets those choices. Private tabs never remember.
 - *Clear on exit:* the same Privacy page can delete history, cookies and cached files each time you close the browser (the start-up tabs and Favorites are kept, and passwords are untouched).
 
+**Tab groups, split view and site data (0.10):**
+- *Tab groups:* right-click a tab > Add to New Group (or Add to Group). A coloured chip starts each group: click it to collapse or expand, right-click it to rename, recolour, ungroup or close the group. Grouped tabs stay together. Groups last until the window closes (they are not restored at start-up).
+- *Split view:* View > Split View (Ctrl+Alt+S) puts the current tab on the left and a new Home tab on the right. Or right-click another tab > Show Side by Side with Current Tab. Click into either page to make it the active one (the address bar, find and zoom follow it); View > Swap Split Sides flips them; Split View again, or closing either tab, ends it. The sides are always equal width.
+- *Cookies and site data:* Tools > Cookies and Site Data lists every site with cookies, lets you remove single cookies, delete everything a site stored (cookies and local storage) or delete all cookies. Cookie values are never shown.
+- *Site information:* click the "Internet" zone in the status bar (or Tools > Site Information) to see whether the page is encrypted, how many cookies and blocked trackers it has, and to forget remembered permissions.
+
 **Branding (0.7):** the logo is a black-and-violet pair of scimitar blades forming the X, ringed by a gold orbit. It is the app icon, the title-bar icon and the spinner (the ring turns while a page loads). Everything is drawn from `src/shared/brand.js`; `npm run brand` redraws the files in `brand/` (see `brand/brand-sheet.png` for colours and usage).
 
 **Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's

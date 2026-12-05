@@ -1,4 +1,4 @@
-/* global browser, sitePermissions, drawKeyButton, passwordManager, fillLogin, keyMenu, ClassicTheme, ICONS, Layout, Toolbars */
+/* global browser, sitePermissions, siteInfo, cookieManager, drawKeyButton, passwordManager, fillLogin, keyMenu, ClassicTheme, ICONS, Layout, Toolbars */
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -31,6 +31,8 @@ function applyTheme(choice, target = document.documentElement) {
 
 const overlay = $('overlay');
 $('keybtn').onclick = () => keyMenu();
+$('zone').onclick = () => siteInfo();
+$('zone').style.cursor = 'pointer';
 let overlayToken = 0;
 let overlayKind = '';
 
@@ -41,7 +43,13 @@ async function openOverlay(kind) {
     const data = await browser.snapshot();
     if (token !== overlayToken) return false;
     const shot = $('shot');
-    if (data) {
+    if (Array.isArray(data)) {
+      // Split view: one picture per side, placed where each page was.
+      const box = $('shots');
+      box.replaceChildren(...data.map((p) => { const i = el('img', { alt: '', src: p.data }); Object.assign(i.style, { left: p.x + 'px', top: p.y + 'px', width: p.width + 'px', height: p.height + 'px' }); return i; }));
+      await Promise.all([...box.children].map((i) => i.decode().catch(() => {})));
+      box.hidden = false;
+    } else if (data) {
       shot.src = data;
       await shot.decode().catch(() => {});
       shot.hidden = false;
@@ -69,6 +77,7 @@ async function closeOverlay() {
   document.querySelectorAll('.menutitle.on').forEach((b) => b.classList.remove('on'));
   await browser.freeze(false);
   $('shot').hidden = true;
+  $('shots').hidden = true;
 }
 
 // items: { label, key, run, checked, disabled } or '-'
@@ -407,7 +416,8 @@ const commands = {
   toggleSiteBlocking: () => act('toggleSiteBlocking'), toggleSitePopups: () => act('toggleSitePopups'),
   search: () => act('navigate', engines[settings.search].url.split('/').slice(0, 3).join('/')),
   screenshot: () => act('screenshot', 'visible'), screenshotFull: () => act('screenshot', 'full'), screenshotCopy: () => act('screenshot', 'copy'), pip: () => act('pip'),
-  sitePermissions: () => sitePermissions(),
+  sitePermissions: () => sitePermissions(), siteInfo: () => siteInfo(), cookies: () => cookieManager(),
+  splitView: () => act('splitView'), swapSplit: () => act('swapSplit'),
   passwords: () => passwordManager(), fillLogin: () => fillLogin(),
   customize: () => Toolbars.customize(), extensions: () => extensions(), downloads: downloadsWindow, importFavorites: () => importFavorites(),
   checkUpdates: () => act(settings.update?.state === 'ready' ? 'installUpdate' : 'checkUpdates'),
@@ -437,7 +447,7 @@ const menus = {
     { label: 'Layouts...', run: () => Toolbars.layouts() }, '-',
     item('Stop', 'stop'), item('Refresh', 'reload', 'F5'), '-',
     item('Zoom In', 'zoomIn', 'Ctrl++'), item('Zoom Out', 'zoomOut', 'Ctrl+-'), item('Actual Size', 'zoomReset', 'Ctrl+0'), '-',
-    item('Reader View', 'reader', 'Ctrl+Alt+R'), item('Picture in Picture', 'pip', 'Ctrl+Alt+P'), item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
+    item('Reader View', 'reader', 'Ctrl+Alt+R'), item('Picture in Picture', 'pip', 'Ctrl+Alt+P'), item('Split View', 'splitView', 'Ctrl+Alt+S'), item('Swap Split Sides', 'swapSplit'), item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
   Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Import from Another Browser...', 'importFavorites'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
     ...settings.favorites.slice(0, 25).map((f) => ({ label: f.title, run: () => act('navigate', f.url) }))],
   Tools: () => [item('Delete Browsing History...', 'clearData', 'Ctrl+Shift+Del'), '-',
@@ -446,7 +456,7 @@ const menus = {
     { label: 'Dark Mode', checked: settings.darkMode, run: save({ darkMode: !settings.darkMode }) },
     { label: 'Theme  ▸', run: () => choiceMenu('theme', themeData.themes) },
     { label: 'Color  ▸', run: () => choiceMenu('colour', [{ id: 'default', name: 'Default' }, ...themeData.colours]) },
-    item('Passwords...', 'passwords', 'Ctrl+Shift+K'), item('Site Permissions...', 'sitePermissions'), item('Manage Extensions...', 'extensions'), item('Downloads', 'downloads', 'Ctrl+J'),
+    item('Passwords...', 'passwords', 'Ctrl+Shift+K'), item('Site Information...', 'siteInfo'), item('Cookies and Site Data...', 'cookies'), item('Site Permissions...', 'sitePermissions'), item('Manage Extensions...', 'extensions'), item('Downloads', 'downloads', 'Ctrl+J'),
     { label: 'Open Settings Folder', run: () => act('openProfile') }, '-',
     item('Internet Options...', 'preferences', 'Ctrl+,')],
   Help: () => [...(settings.updatesSupported ? [{ label: settings.update?.state === 'ready' ? `Restart to Install ${settings.update.version}` : 'Check for Updates', run: commands.checkUpdates }, '-'] : []), { label: 'About HyperXplorer', run: about }],
@@ -510,13 +520,56 @@ function drawStatus() {
 function render() {
   const t = current();
   const strip = $('tabs');
-  strip.replaceChildren(...state.tabs.map((tab) => {
+  const groups = new Map((state.groups || []).map((g) => [g.id, g]));
+  const nodes = state.tabs.flatMap((tab, index) => {
+    const g = tab.group && groups.get(tab.group);
+    const out = [];
+    if (g && state.tabs[index - 1]?.group !== tab.group) out.push(groupChip(g));
+    if (g?.collapsed && tab.id !== state.activeId) return out;
+    out.push(tabNode(tab, g));
+    return out;
+  });
+  strip.replaceChildren(...nodes);
+  drawChrome(t);
+}
+
+function groupChip(g) {
+  const chip = el('button', { className: 'grouptag' + (g.collapsed ? ' collapsed' : ''), type: 'button', textContent: g.name || (g.collapsed ? '…' : '●'), title: g.name ? `${g.name} (click to ${g.collapsed ? 'expand' : 'collapse'})` : 'Tab group' });
+  chip.style.background = g.color;
+  chip.onclick = () => act('groupEdit', g.id, { collapsed: !g.collapsed });
+  chip.oncontextmenu = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    showMenu(e.clientX, e.clientY, [
+      { label: 'Rename Group...', run: () => groupName(g) },
+      ...GROUP_COLORS.map(([name, color]) => ({ label: `Color: ${name}${color === g.color ? ' (current)' : ''}`, run: () => act('groupEdit', g.id, { color }) })), '-',
+      { label: g.collapsed ? 'Expand Group' : 'Collapse Group', run: () => act('groupEdit', g.id, { collapsed: !g.collapsed }) },
+      { label: 'Ungroup', run: () => act('ungroup', g.id) },
+      { label: 'Close Group', run: () => act('closeGroup', g.id) },
+    ]);
+  };
+  return chip;
+}
+
+const GROUP_COLORS = [['Red', '#c4392f'], ['Orange', '#d9822b'], ['Yellow', '#c9b32b'], ['Green', '#4f9a3a'], ['Blue', '#2f8fb8'], ['Indigo', '#3d5fc4'], ['Purple', '#8a4fc4'], ['Pink', '#c44f8f']];
+
+async function groupName(g) {
+  if (!(await openOverlay('dialog'))) return;
+  const name = el('input', { value: g.name, maxLength: 30, spellcheck: false });
+  const go = async () => { await closeOverlay(); act('groupEdit', g.id, { name: name.value }); };
+  name.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  dialog('Name Tab Group', el('div', { className: 'field' }, name), [['OK', go], ['Cancel', closeOverlay]]);
+  name.focus(); name.select();
+}
+
+function tabNode(tab, g) {
+  {
     const sound = el('button', { className: 'tool sound', textContent: tab.muted ? '🔇' : '🔊', title: tab.muted ? 'Unmute Tab' : 'Mute Tab' });
     sound.onclick = (e) => { e.stopPropagation(); act('muteTab', tab.id); };
     const close = el('button', { className: 'tool', textContent: '×', title: 'Close Tab (Ctrl+W)' });
     close.onclick = (e) => { e.stopPropagation(); act('closeTab', tab.id); };
-    const node = el('div', { className: 'tab' + (tab.id === state.activeId ? ' on' : '') + (tab.private ? ' private' : '') + (tab.pinned ? ' pinned' : ''), role: 'tab', tabIndex: 0, title: tab.title },
+    const node = el('div', { className: 'tab' + (tab.id === state.activeId ? ' on' : '') + (tab.private ? ' private' : '') + (tab.pinned ? ' pinned' : '') + (g ? ' grouped' : '') + (tab.split ? ' split ' + tab.split : ''), role: 'tab', tabIndex: 0, title: tab.title },
       el('img', { src: tab.icon || ICONS.page, alt: '' }), el('span', { textContent: tab.title }), ...(tab.audible || tab.muted ? [sound] : []), close);
+    if (g) node.style.setProperty('--group', g.color);
     node.onclick = () => act('selectTab', tab.id);
     node.onkeydown = (e) => { if (e.key === 'Enter') act('selectTab', tab.id); };
     node.onauxclick = (e) => { if (e.button === 1) act('closeTab', tab.id); };
@@ -529,6 +582,10 @@ function render() {
         { label: 'Duplicate', run: () => act('duplicateTab', tab.id) },
         { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', run: () => act('pinTab', tab.id) },
         { label: tab.muted ? 'Unmute Tab' : 'Mute Tab', run: () => act('muteTab', tab.id) },
+        { label: 'Add to New Group', disabled: tab.pinned, run: () => act('groupTab', tab.id) },
+        ...(state.groups || []).filter((x) => x.id !== tab.group).map((x) => ({ label: `Add to Group: ${x.name || 'Unnamed'}`, disabled: tab.pinned, run: () => act('groupTab', tab.id, x.id) })),
+        ...(tab.group ? [{ label: 'Remove from Group', run: () => act('ungroupTab', tab.id) }] : []),
+        { label: tab.split ? 'Close Split View' : tab.id === state.activeId ? 'Open Split View with a New Tab' : 'Show Side by Side with Current Tab', run: () => act('splitView', tab.id) },
         { label: 'Move to New Window', disabled: state.tabs.length < 2 || tab.private, run: () => act('moveTab', tab.id) }, '-',
         { label: 'Close Tab', run: () => act('closeTab', tab.id) },
         { label: 'Close Other Tabs', disabled: state.tabs.length < 2, run: () => act('closeOthers', tab.id) },
@@ -537,7 +594,10 @@ function render() {
       ]);
     };
     return node;
-  }));
+  }
+}
+
+function drawChrome(t) {
   if (!t) return;
   $('title').textContent = `${t.title} - HyperXplorer${t.private ? ' [InPrivate]' : ''}`;
   $('privbadge').hidden = !t.private;

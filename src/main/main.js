@@ -92,8 +92,11 @@ function update(w) {
   if (!live(w)) return;
   clearTimeout(update.timer);
   update.timer = setTimeout(saveSession, 1500);
-  const list = [...w.tabs.values()].filter((t) => !t.view.webContents.isDestroyed()).sort((a, b) => !!b.pinned - !!a.pinned).map(tabState);
-  send(w, 'tabs', { tabs: list, activeId: w.activeId, private: w.private });
+  for (const gid of [...(w.groups?.keys() || [])]) if (![...w.tabs.values()].some((t) => t.group === gid)) w.groups.delete(gid);
+  if (w.split && !w.split.every((id) => w.tabs.has(id))) w.split = null;
+  const list = [...w.tabs.values()].filter((t) => !t.view.webContents.isDestroyed()).sort((a, b) => !!b.pinned - !!a.pinned)
+    .map((t) => ({ ...tabState(t), group: t.group || '', split: w.split ? (w.split[0] === t.id ? 'left' : w.split[1] === t.id ? 'right' : '') : '' }));
+  send(w, 'tabs', { tabs: list, activeId: w.activeId, private: w.private, groups: [...(w.groups || [])].map(([id, g]) => ({ id, ...g })) });
   const t = list.find((x) => x.id === w.activeId);
   if (extensions && !w.private && w.activeId !== w.told) {
     const active = w.tabs.get(w.activeId);
@@ -102,18 +105,36 @@ function update(w) {
   if (t) w.win.setTitle(`${t.title} - HyperXplorer${t.private ? ' [InPrivate]' : ''}`);
 }
 
+// The tabs on screen: the active one, or the two of a split view when the active one is part of it. Left side first.
+function shown(w) {
+  const s = w.split;
+  if (s && !w.htmlFullscreen && s.includes(w.activeId) && s.every((id) => w.tabs.has(id))) return s;
+  return w.tabs.has(w.activeId) ? [w.activeId] : [];
+}
+function rectsFor(w, ids) {
+  const a = w.area;
+  if (ids.length < 2) return [a];
+  const gap = 4, left = Math.floor((a.width - gap) / 2);
+  return [{ ...a, width: left }, { ...a, x: a.x + left + gap, width: a.width - left - gap }];
+}
+
 function layout(w) {
   if (!live(w)) return;
+  const ids = shown(w), rects = rectsFor(w, ids);
   for (const t of w.tabs.values()) {
-    const show = t.id === w.activeId && !w.frozen;
+    const at = ids.indexOf(t.id);
+    const show = at >= 0 && !w.frozen;
     t.view.setVisible(show);
     if (!show) continue;
     if (w.htmlFullscreen) {
       const [width, height] = w.win.getContentSize();
       t.view.setBounds({ x: 0, y: 0, width, height });
-    } else t.view.setBounds(w.area);
+    } else t.view.setBounds(rects[at]);
   }
 }
+
+const GROUP_COLORS = ['#c4392f', '#d9822b', '#c9b32b', '#4f9a3a', '#2f8fb8', '#3d5fc4', '#8a4fc4', '#c44f8f'];
+function reorder(w, ids) { const next = new Map(); for (const id of ids) next.set(id, w.tabs.get(id)); w.tabs = next; }
 
 function record(t, url, title) {
   if (t.private || !/^(https?|file):/i.test(url)) return;
@@ -181,6 +202,8 @@ function wire(w, t) {
   wc.on('did-start-loading', () => { t.loading = true; up(); });
   wc.on('did-stop-loading', () => { t.loading = false; up(); });
   wc.on('audio-state-changed', up);
+  // Clicking into the other side of a split view makes it the active tab.
+  wc.on('focus', () => { if (w.split?.includes(t.id) && w.activeId !== t.id) { w.activeId = t.id; update(w); } });
   wc.on('did-start-navigation', (d) => {
     if (!d.isMainFrame || d.isSameDocument) return;
     t.icon = '';
@@ -276,6 +299,7 @@ function removeTab(w, id) {
   const closedURL = t.private || t.view.webContents.isDestroyed() ? '' : t.view.webContents.getURL();
   if (/^(https?|file):/i.test(closedURL)) { (w.closed ||= []).push({ url: closedURL, pinned: !!t.pinned }); w.closed = w.closed.slice(-20); }
   w.tabs.delete(id);
+  if (w.split?.includes(id)) w.split = null;
   owners.delete(id);
   if (extensions && !t.private && !t.view.webContents.isDestroyed()) extensions.chrome.removeTab(t.view.webContents);
   if (t.private && privateTabCount() === 0) forgetPrivate();
@@ -351,7 +375,7 @@ const actions = {
   },
   newPrivateWindow: () => { createWindow({ private: true }); },
   closeTab: (w, id) => removeTab(w, id ?? w.activeId),
-  pinTab: (w, id) => { const t = w.tabs.get(id); if (t) { t.pinned = !t.pinned; update(w); saveSession(); } },
+  pinTab: (w, id) => { const t = w.tabs.get(id); if (t) { t.pinned = !t.pinned; if (t.pinned) delete t.group; update(w); saveSession(); } },
   duplicateTab: (w, id) => {
     const t = w.tabs.get(id);
     if (t && w.tabs.size < MAX_TABS) createTab(w, { url: t.view.webContents.getURL() || store.data.home, private: t.private });
@@ -367,6 +391,89 @@ const actions = {
     const t = createTab(w, { url: last.url });
     t.pinned = last.pinned;
     update(w);
+  },
+  groupTab: (w, id, gid) => {
+    const t = w.tabs.get(id);
+    if (!t || t.pinned) return {};
+    w.groups ||= new Map();
+    if (!gid || !w.groups.has(gid)) {
+      w.groupSeq = (w.groupSeq || 0) + 1;
+      gid = 'g' + w.groupSeq;
+      w.groups.set(gid, { name: '', color: GROUP_COLORS[(w.groupSeq - 1) % GROUP_COLORS.length], collapsed: false });
+    }
+    const was = [...w.tabs.keys()];
+    t.group = gid;
+    // A group's tabs stay together: the tab goes after the last tab already in the group (or stays put for a new group).
+    const ids = was.filter((k) => k !== id);
+    let last = -1;
+    ids.forEach((k, i) => { if (w.tabs.get(k).group === gid) last = i; });
+    ids.splice(last >= 0 ? last + 1 : Math.min(was.indexOf(id), ids.length), 0, id);
+    reorder(w, ids);
+    update(w);
+    return { id: gid };
+  },
+  ungroupTab: (w, id) => { const t = w.tabs.get(id); if (t) { delete t.group; update(w); } },
+  groupEdit: (w, gid, patch = {}) => {
+    const g = w.groups?.get(gid);
+    if (!g) return;
+    if (typeof patch.name === 'string') g.name = patch.name.trim().slice(0, 30);
+    if (GROUP_COLORS.includes(patch.color)) g.color = patch.color;
+    if (typeof patch.collapsed === 'boolean') g.collapsed = patch.collapsed;
+    update(w);
+  },
+  ungroup: (w, gid) => { for (const t of w.tabs.values()) if (t.group === gid) delete t.group; update(w); },
+  closeGroup: (w, gid) => { for (const t of [...w.tabs.values()]) if (t.group === gid && !t.pinned) removeTab(w, t.id); },
+  // Two tabs side by side: the active one on the left and the tab given on the right (a new Home tab when none is given).
+  splitView: (w, id) => {
+    if (w.split) { w.split = null; layout(w); update(w); return; }
+    const left = w.activeId;
+    if (!left || w.htmlFullscreen) return;
+    let right = id && id !== left && w.tabs.has(id) ? id : 0;
+    if (!right) {
+      if (w.tabs.size >= MAX_TABS) return;
+      right = createTab(w, { url: store.data.home, private: active(w)?.private }).id;
+    }
+    w.split = [left, right];
+    w.activeId = right;
+    layout(w); update(w);
+    w.tabs.get(right)?.view.webContents.focus();
+  },
+  swapSplit: (w) => { if (w.split) { w.split.reverse(); layout(w); update(w); } },
+  // Cookies and site data (normal tabs only; private browsing keeps nothing to look at).
+  cookieList: async () => {
+    const all = await session.fromPartition(WEB).cookies.get({});
+    const sites = new Map();
+    for (const c of all) {
+      const domain = c.domain.replace(/^\./, '');
+      if (!sites.has(domain)) sites.set(domain, []);
+      sites.get(domain).push({ name: c.name, path: c.path, secure: !!c.secure, session: !c.expirationDate, domain: c.domain });
+    }
+    return [...sites].sort((a, b) => a[0].localeCompare(b[0])).slice(0, 1500).map(([domain, cookies]) => ({ domain, cookies: cookies.slice(0, 200), count: cookies.length }));
+  },
+  cookieRemove: async (_w, domain, path, name, secure) => {
+    const host = String(domain).replace(/^\./, '');
+    await session.fromPartition(WEB).cookies.remove(`${secure ? 'https' : 'http'}://${host}${path || '/'}`, String(name));
+  },
+  cookieClearSite: async (_w, domain) => {
+    const ses = session.fromPartition(WEB), host = String(domain).replace(/^\./, '');
+    for (const c of await ses.cookies.get({})) {
+      const d = c.domain.replace(/^\./, '');
+      if (d === host || d.endsWith('.' + host)) await ses.cookies.remove(`${c.secure ? 'https' : 'http'}://${d}${c.path}`, c.name).catch(() => {});
+    }
+    for (const scheme of ['https', 'http']) await ses.clearStorageData({ origin: `${scheme}://${host}` }).catch(() => {});
+  },
+  cookieClearAll: async () => { await session.fromPartition(WEB).clearStorageData({ storages: ['cookies'] }); },
+  siteInfo: async (w) => {
+    const t = active(w);
+    if (!t) return null;
+    const url = t.view.webContents.getURL();
+    let u;
+    try { u = new URL(url); } catch { return { url, host: '', kind: 'internal' }; }
+    if (!/^https?:$/.test(u.protocol)) return { url, host: '', kind: u.protocol === 'file:' ? 'file' : 'internal' };
+    const host = u.hostname;
+    const cookies = t.private ? [] : (await session.fromPartition(WEB).cookies.get({})).filter((c) => { const d = c.domain.replace(/^\./, ''); return host === d || host.endsWith('.' + d); });
+    const perms = Object.entries(store.data.sitePerms || {}).filter(([k]) => k.startsWith(u.origin + ' ')).map(([key, value]) => ({ key, permission: key.slice(u.origin.length + 1), value }));
+    return { url, host, kind: u.protocol === 'https:' ? 'secure' : 'plain', private: t.private, cookies: cookies.length, perms, blocked: t.blocked, httpsOnly: !!privacy().httpsOnly };
   },
   muteTab: (w, id) => { const t = w.tabs.get(id ?? w.activeId); if (t) { t.view.webContents.audioMuted = !t.view.webContents.audioMuted; update(w); } },
   moveTab: (w, id) => {
@@ -921,11 +1028,13 @@ else {
   });
   // Pages are drawn above the UI, so menus and dialogs swap the page for a picture of it.
   handle('snapshot', async (w) => {
-    const t = active(w);
-    if (!t) return '';
+    const ids = shown(w);
+    if (!ids.length) return '';
     try {
-      const image = await t.view.webContents.capturePage();
-      return image.isEmpty() ? '' : image.toDataURL();
+      const images = await Promise.all(ids.map((id) => w.tabs.get(id).view.webContents.capturePage()));
+      if (ids.length === 1) return images[0].isEmpty() ? '' : images[0].toDataURL();
+      const rects = rectsFor(w, ids);
+      return images.map((img, i) => ({ data: img.isEmpty() ? '' : img.toDataURL(), x: rects[i].x - w.area.x, y: 0, width: rects[i].width, height: rects[i].height }));
     } catch { return ''; }
   });
   handle('freeze', (w, on) => { w.frozen = !!on; layout(w); });
