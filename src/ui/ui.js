@@ -1,4 +1,4 @@
-/* global browser, sitePermissions, siteInfo, cookieManager, drawKeyButton, passwordManager, fillLogin, keyMenu, ClassicTheme, ICONS, Layout, Toolbars */
+/* global browser, Scale, sitePermissions, siteInfo, cookieManager, drawKeyButton, passwordManager, fillLogin, keyMenu, ClassicTheme, ICONS, Layout, Toolbars */
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -19,6 +19,12 @@ const current = () => state.tabs.find((t) => t.id === state.activeId);
 const act = (name, ...args) => browser.act(name, ...args);
 
 // ---- theme ------------------------------------------------------------------
+
+// Text, icon and title bar sizes become CSS variables. The interface scale itself is Chromium's zoom, set by the main process.
+function applyScale(scale) {
+  for (const [k, v] of Object.entries(Scale.vars(scale))) document.documentElement.style.setProperty('--' + k, String(v));
+}
+const interfaceZoom = () => (settings?.scale?.ui || 100) / 100;
 
 function applyTheme(choice, target = document.documentElement) {
   const r = ClassicTheme.resolve(themeData, choice);
@@ -46,7 +52,7 @@ async function openOverlay(kind) {
     if (Array.isArray(data)) {
       // Split view: one picture per side, placed where each page was.
       const box = $('shots');
-      box.replaceChildren(...data.map((p) => { const i = el('img', { alt: '', src: p.data }); Object.assign(i.style, { left: p.x + 'px', top: p.y + 'px', width: p.width + 'px', height: p.height + 'px' }); return i; }));
+      box.replaceChildren(...data.map((p) => { const i = el('img', { alt: '', src: p.data }); const k = interfaceZoom(); Object.assign(i.style, { left: p.x / k + 'px', top: p.y / k + 'px', width: p.width / k + 'px', height: p.height / k + 'px' }); return i; }));
       await Promise.all([...box.children].map((i) => i.decode().catch(() => {})));
       box.hidden = false;
     } else if (data) {
@@ -230,7 +236,7 @@ async function importFavorites(message = '') {
 
 async function preferences(page = 'themes') {
   if (!(await openOverlay('dialog'))) return;
-  const draft = { theme: settings.theme, darkMode: settings.darkMode, colour: settings.colour, home: settings.home, search: settings.search,
+  const draft = { scale: { ...settings.scale }, theme: settings.theme, darkMode: settings.darkMode, colour: settings.colour, home: settings.home, search: settings.search,
     privacy: JSON.parse(JSON.stringify(settings.privacy)), downloads: { ...settings.downloads }, startup: { ...settings.startup, pages: [...settings.startup.pages] }, autoUpdate: settings.autoUpdate, keys: JSON.parse(JSON.stringify(settings.keys || {})) };
   let capturing = null;
   const stopCapture = () => { capturing = null; if (keysCaptured) { keysCaptured = false; act('captureKeys', false); } };
@@ -350,6 +356,25 @@ async function preferences(page = 'themes') {
       custom.onchange = () => { draft.colour = custom.value; draw(); };
       body.append(el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Custom' }), custom,
         el('span', { className: 'note', textContent: /^#/.test(draft.colour) ? draft.colour : 'Pick any colour for your own accent' })));
+      const sizes = el('div', {});
+      const redrawSizes = () => {
+        const parts = [['ui', 'Interface'], ['text', 'Text'], ['icons', 'Icons'], ['title', 'Title bar']];
+        sizes.replaceChildren(
+          el('div', { className: 'setting' }, el('b', { textContent: 'Size' }),
+            ...Scale.PRESETS.map(([name, values]) => el('button', { className: 'push', type: 'button', textContent: name, style: 'min-width:0',
+              onclick: () => { draft.scale = { ...values }; redrawSizes(); } }))),
+          ...parts.map(([key, label]) => {
+            const [lo, hi] = Scale.LIMITS[key];
+            const value = el('span', { textContent: draft.scale[key] + '%', style: 'width:44px;text-align:right' });
+            const slider = el('input', { type: 'range', min: lo, max: hi, step: 5, value: draft.scale[key], ariaLabel: label, id: 'scale-' + key, style: 'flex:1' });
+            slider.oninput = () => { draft.scale[key] = Number(slider.value); value.textContent = slider.value + '%'; };
+            return el('div', { className: 'setting' }, el('label', { className: 'name', textContent: label }), slider, value);
+          }),
+          el('p', { className: 'note', textContent: 'Interface sizes everything, the title bar and window frame included. Text, icons and title bar then adjust those parts on their own. Press Apply to see the result. Ctrl+Alt+Plus and Ctrl+Alt+Minus change the interface size quickly.' }));
+      };
+      draft.scale = Scale.normalize(draft.scale);
+      redrawSizes();
+      body.append(sizes);
       const preview = el('div', { className: 'preview' },
         el('div', { className: 'caption' }, el('span', { textContent: 'Preview' })),
         el('ul', { className: 'field' }, el('li', { textContent: 'My Documents' }), el('li', { className: 'on', textContent: 'My Pictures' }), el('li', { textContent: 'My Music' })),
@@ -407,6 +432,7 @@ const commands = {
   stop: () => act('stop'), home: () => act('home'), newTab: () => act('newTab'), closeTab: () => act('closeTab'),
   openFile: () => act('openFile'), savePage: () => act('savePage'), print: () => act('print'), viewSource: () => act('viewSource'),
   devTools: () => act('devTools'), clearData: () => act('clearData'), fullscreen: () => act('fullscreen'),
+  uiZoomIn: () => act('uiZoom', 1), uiZoomOut: () => act('uiZoom', -1), uiZoomReset: () => act('uiZoom', 0),
   zoomIn: () => act('zoom', 1), zoomOut: () => act('zoom', -1), zoomReset: () => act('zoom', 0),
   reopenTab: () => act('reopenTab'), reader: () => act('reader'), savePDF: () => act('savePDF'), tabSearch: () => tabSearch(),
   nextTab: () => stepTab(1), prevTab: () => stepTab(-1),
@@ -446,6 +472,7 @@ const menus = {
   View: () => [{ label: 'Toolbars  ▸', run: () => anchored('View', Toolbars.menuItems()) },
     { label: 'Layouts...', run: () => Toolbars.layouts() }, '-',
     item('Stop', 'stop'), item('Refresh', 'reload', 'F5'), '-',
+    item('Larger Interface', 'uiZoomIn', 'Ctrl+Alt++'), item('Smaller Interface', 'uiZoomOut', 'Ctrl+Alt+-'), item('Normal Interface Size', 'uiZoomReset', 'Ctrl+Alt+0'), '-',
     item('Zoom In', 'zoomIn', 'Ctrl++'), item('Zoom Out', 'zoomOut', 'Ctrl+-'), item('Actual Size', 'zoomReset', 'Ctrl+0'), '-',
     item('Reader View', 'reader', 'Ctrl+Alt+R'), item('Picture in Picture', 'pip', 'Ctrl+Alt+P'), item('Split View', 'splitView', 'Ctrl+Alt+S'), item('Swap Split Sides', 'swapSplit'), item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
   Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Import from Another Browser...', 'importFavorites'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
@@ -487,7 +514,7 @@ function contextMenu(p) {
   const t = current();
   items.push(item('Back', 'back', '', { disabled: !t?.canGoBack }), item('Forward', 'forward', '', { disabled: !t?.canGoForward }), item('Refresh', 'reload'), '-',
     item('Add to Favorites', 'addFavorite'), item('View Source', 'viewSource'));
-  showMenu(p.x, p.y, items);
+  showMenu(p.x / interfaceZoom(), p.y / interfaceZoom(), items);
 }
 
 // ---- drawing the window ------------------------------------------------------------
@@ -621,7 +648,8 @@ function drawChrome(t) {
 
 function reportArea() {
   const r = $('page').getBoundingClientRect();
-  browser.area({ x: r.x, y: r.y, width: r.width, height: r.height });
+  const k = interfaceZoom(); // the main process places pages in device-independent pixels, which zoom turns into more or fewer CSS pixels
+  browser.area({ x: r.x * k, y: r.y * k, width: r.width * k, height: r.height * k });
 }
 
 function find(next, forward = true) {
@@ -642,6 +670,7 @@ async function start() {
   privateWindow = init.private;
   document.body.classList.toggle('private-window', privateWindow);
   applyTheme(settings);
+  applyScale(settings.scale);
   buildChrome();
   Toolbars.apply();
   document.body.classList.toggle('maximized', init.maximized);
@@ -675,7 +704,7 @@ async function start() {
   });
 
   browser.on('tabs', (s) => { state = s; render(); if (explorerMode === 'history' && !current()?.loading) renderExplorer(); });
-  browser.on('settings', (s) => { settings = s; applyTheme(settings); Toolbars.apply(); renderExplorer(); });
+  browser.on('settings', (s) => { settings = s; applyTheme(settings); applyScale(settings.scale); requestAnimationFrame(reportArea); Toolbars.apply(); renderExplorer(); });
   browser.on('status', setStatus);
   browser.on('hover', (url) => { hoverURL = url; drawStatus(); });
   browser.on('found', (r) => { $('findcount').textContent = r.total ? `${r.current} of ${r.total}` : 'No matches'; });

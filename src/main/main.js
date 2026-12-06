@@ -9,6 +9,7 @@ const Theme = require('../shared/theme');
 const Layout = require('../shared/layout');
 const Privacy = require('../shared/privacy');
 const Keys = require('../shared/keys');
+const Scale = require('../shared/scale');
 const { Blocking } = require('./blocking');
 const { Extensions } = require('./extensions');
 const { Downloads } = require('./downloads');
@@ -475,6 +476,11 @@ const actions = {
     const perms = Object.entries(store.data.sitePerms || {}).filter(([k]) => k.startsWith(u.origin + ' ')).map(([key, value]) => ({ key, permission: key.slice(u.origin.length + 1), value }));
     return { url, host, kind: u.protocol === 'https:' ? 'secure' : 'plain', private: t.private, cookies: cookies.length, perms, blocked: t.blocked, httpsOnly: !!privacy().httpsOnly };
   },
+  uiZoom: (w, dir) => {
+    const now = Scale.normalize(store.data.scale);
+    saveSettings(w, { scale: { ...now, ui: Scale.step(now.ui, dir) } });
+    return { ui: Scale.normalize(store.data.scale).ui };
+  },
   muteTab: (w, id) => { const t = w.tabs.get(id ?? w.activeId); if (t) { t.view.webContents.audioMuted = !t.view.webContents.audioMuted; update(w); } },
   moveTab: (w, id) => {
     const t = w.tabs.get(id);
@@ -788,7 +794,7 @@ function publicSettings() {
   return {
     theme: d.theme, darkMode: d.darkMode, colour: d.colour, home: d.home, search: d.search,
     favorites: d.favorites, history: d.history.slice(0, 200),
-    toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
+    scale: Scale.normalize(d.scale), toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
     presets: cleanPresets(d.presets), privacy: privacy(), extensionCount: extensions ? extensions.all.length : 0,
     downloads: { dir: downloads.settings.dir, ask: downloads.settings.ask, effective: downloads.dir },
     vault: logins.status(), startup: startup(), keys: store.data.keys || {}, autoUpdate: d.autoUpdate !== false, update: updates.info, updatesSupported: updates.supported, defaultBrowser: isDefault(), filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
@@ -820,6 +826,7 @@ function saveSettings(_w, patch) {
   }
   if (typeof patch.autoUpdate === 'boolean') clean.autoUpdate = patch.autoUpdate;
   if (patch.toolbars) clean.toolbars = Layout.normalize(patch.toolbars);
+  if (patch.scale && typeof patch.scale === 'object') clean.scale = Scale.normalize(patch.scale);
   let lists = false;
   if (patch.privacy) {
     clean.privacy = Privacy.normalize(patch.privacy);
@@ -828,11 +835,18 @@ function saveSettings(_w, patch) {
   }
   store.set(clean);
   // Redraw built-in pages when something they show has changed.
-  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy', 'downloads', 'startup', 'autoUpdate', 'keys', 'passwords'].includes(k))) {
+  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy', 'downloads', 'startup', 'autoUpdate', 'keys', 'passwords', 'scale'].includes(k))) {
     for (const w of windows.values()) for (const t of w.tabs.values()) if (t.view.webContents.getURL().startsWith('classic:')) t.view.webContents.reload();
   }
+  if (clean.scale) applyScale();
   sendAll('settings', publicSettings());
   if (lists) blocking.rebuild();
+}
+
+// The whole-interface scale is Chromium's zoom for the window that holds the toolbars; pages keep their own zoom.
+function applyScale(w) {
+  const factor = Scale.normalize(store.data.scale).ui / 100;
+  for (const x of w ? [w] : windows.values()) if (live(x)) x.win.webContents.setZoomFactor(factor);
 }
 
 // Shortcuts work whether the page or the toolbar has focus.
@@ -965,6 +979,7 @@ function createWindow({ private: isPrivate = false } = {}) {
     if (lastFocused === w) lastFocused = [...windows.values()].pop() || null;
     if (isPrivate && privateTabCount() === 0) forgetPrivate();
   });
+  ui.on('did-finish-load', () => applyScale(w));
   win.loadFile(UI_FILE);
   return w;
 }

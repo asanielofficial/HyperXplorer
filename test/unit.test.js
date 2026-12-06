@@ -242,3 +242,13 @@ test('https-only upgrades only addresses that can have a certificate', () => {
   assert.equal(P.normalize({}).clearOnExit, false);
   assert.equal(P.normalize({ httpsOnly: 'yes' }).httpsOnly, false);
 });
+
+test('interface scale is clamped, stepped and turned into CSS variables', () => {
+  const S = require('../src/shared/scale');
+  assert.deepEqual(S.normalize(undefined), { ui: 100, text: 100, icons: 100, title: 100 });
+  assert.deepEqual(S.normalize({ ui: 500, text: 10, icons: 'x', title: 120.4 }), { ui: 200, text: 80, icons: 100, title: 120 });
+  assert.equal(S.step(100, 1), 110); assert.equal(S.step(100, -1), 90); assert.equal(S.step(100, 0), 100);
+  assert.equal(S.step(200, 1), 200); assert.equal(S.step(75, -1), 75); assert.equal(S.step(130, 1), 150);
+  assert.deepEqual(S.vars({ text: 120, icons: 150, title: 200 }), { ts: 1.2, is: 1.5, ti: 1.5, tb: 2 });
+  for (const [, preset] of S.PRESETS) assert.deepEqual(S.normalize(preset), preset);
+});

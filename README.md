@@ -94,6 +94,11 @@ nothing is installed. Extensions do not run in private tabs.
 - *Cookies and site data:* Tools > Cookies and Site Data lists every site with cookies, lets you remove single cookies, delete everything a site stored (cookies and local storage) or delete all cookies. Cookie values are never shown.
 - *Site information:* click the "Internet" zone in the status bar (or Tools > Site Information) to see whether the page is encrypted, how many cookies and blocked trackers it has, and to forget remembered permissions.
 
+**Sizes (0.11):** Internet Options > Themes has a Size section with four presets (Compact 85%, Normal, Large 125%, Extra Large 150%) and four sliders:
+- *Interface* (75% to 200%) scales everything in the window, the title bar and window frame included, and keeps pages lined up.
+- *Text* (80% to 200%), *Icons* (75% to 250%) and *Title bar* (75% to 250%, with the window frame) then adjust those parts on their own.
+- View > Larger Interface / Smaller Interface / Normal Interface Size (Ctrl+Alt+Plus, Ctrl+Alt+Minus, Ctrl+Alt+0) change the interface size quickly. They are separate from page zoom (Ctrl+Plus/Minus), and can be rebound under Keyboard.
+
 **Branding (0.7):** the logo is a black-and-violet pair of scimitar blades forming the X, ringed by a gold orbit. It is the app icon, the title-bar icon and the spinner (the ring turns while a page loads). Everything is drawn from `src/shared/brand.js`; `npm run brand` redraws the files in `brand/` (see `brand/brand-sheet.png` for colours and usage).
 
 **Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
