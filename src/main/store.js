@@ -1,9 +1,10 @@
 // Settings, favorites and history, kept as JSON in the profile folder.
 const fs = require('fs');
 const path = require('path');
+const Theme = require('../shared/theme');
 
 const DEFAULTS = {
-  theme: 'classic', darkMode: false, colour: 'default',
+  theme: 'bevel', darkMode: false, colour: 'default',
   home: 'classic://home/', search: 'duckduckgo',
   favorites: [], history: [], privacy: {}, bounds: { width: 1100, height: 760 },
 };
@@ -18,6 +19,7 @@ class Store {
       // Keep a damaged file for the user instead of overwriting it.
       if (e.code !== 'ENOENT') try { fs.copyFileSync(this.file, this.file + '.bad'); } catch {}
     }
+    this.data.theme = Theme.canonicalId(this.data.theme); // classic, luna and aero became bevel, gel and glass
     if (!Array.isArray(this.data.favorites)) this.data.favorites = [];
     if (!Array.isArray(this.data.history)) this.data.history = [];
   }

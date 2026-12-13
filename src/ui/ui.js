@@ -6,7 +6,7 @@ const el = (tag, props = {}, ...children) => {
   return node;
 };
 
-let settings, themeData, engines, versions, privateWindow = false;
+let settings, engines, versions, privateWindow = false;
 let state = { tabs: [], activeId: null };
 let explorerMode = '';
 let hoverURL = '';
@@ -27,10 +27,7 @@ function applyScale(scale) {
 const interfaceZoom = () => (settings?.scale?.ui || 100) / 100;
 
 function applyTheme(choice, target = document.documentElement) {
-  const r = ClassicTheme.resolve(themeData, choice);
-  target.dataset.style = r.style;
-  target.dataset.mode = r.dark ? 'dark' : 'light';
-  for (const [k, v] of Object.entries(r.vars)) target.style.setProperty('--' + k, v);
+  ClassicTheme.apply(choice, target);
 }
 
 // ---- overlay: menus and dialogs -----------------------------------------------
@@ -350,8 +347,8 @@ async function preferences(page = 'themes') {
         el('div', { className: 'sitelists' }, sites('Blocking is off for', 'allowSites'), sites('Pop-ups allowed from', 'popupSites')));
     } else {
       body.append(radios('Mode', 'mode', [[false, 'Light'], [true, 'Dark']], draft.darkMode, (v) => { draft.darkMode = v; }));
-      body.append(radios('Theme', 'theme', themeData.themes.map((t) => [t.id, t.name]), draft.theme, (v) => { draft.theme = v; }));
-      body.append(radios('Color', 'colour', [['default', 'Default'], ...themeData.colours.map((c) => [c.id, c.name])], draft.colour, (v) => { draft.colour = v; }));
+      body.append(radios('Theme', 'theme', ClassicTheme.themes().map((t) => [t.id, t.name]), ClassicTheme.canonicalId(draft.theme), (v) => { draft.theme = v; }));
+      body.append(radios('Color', 'colour', [['default', 'Default'], ...ClassicTheme.colours().map((c) => [c.id, c.name])], draft.colour, (v) => { draft.colour = v; }));
       const custom = el('input', { type: 'color', id: 'customcolour', value: /^#[0-9a-f]{6}$/i.test(draft.colour) ? draft.colour : '#3a6ea5', title: 'Pick any colour' });
       custom.onchange = () => { draft.colour = custom.value; draw(); };
       body.append(el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Custom' }), custom,
@@ -481,8 +478,8 @@ const menus = {
     { label: 'Block Ads on This Site', checked: !!current()?.site && !current().siteBlockingOff, disabled: !current()?.site, run: () => act('toggleSiteBlocking') },
     { label: 'Allow Pop-ups from This Site', checked: !!current()?.sitePopupsAllowed, disabled: !current()?.site, run: () => act('toggleSitePopups') }, '-',
     { label: 'Dark Mode', checked: settings.darkMode, run: save({ darkMode: !settings.darkMode }) },
-    { label: 'Theme  ▸', run: () => choiceMenu('theme', themeData.themes) },
-    { label: 'Color  ▸', run: () => choiceMenu('colour', [{ id: 'default', name: 'Default' }, ...themeData.colours]) },
+    { label: 'Theme  ▸', run: () => choiceMenu('theme', ClassicTheme.themes()) },
+    { label: 'Color  ▸', run: () => choiceMenu('colour', [{ id: 'default', name: 'Default' }, ...ClassicTheme.colours()]) },
     item('Passwords...', 'passwords', 'Ctrl+Shift+K'), item('Site Information...', 'siteInfo'), item('Cookies and Site Data...', 'cookies'), item('Site Permissions...', 'sitePermissions'), item('Manage Extensions...', 'extensions'), item('Downloads', 'downloads', 'Ctrl+J'),
     { label: 'Open Settings Folder', run: () => act('openProfile') }, '-',
     item('Internet Options...', 'preferences', 'Ctrl+,')],
@@ -666,7 +663,8 @@ function closeFind() {
 
 async function start() {
   const init = await browser.init();
-  ({ settings, themeData, engines, versions } = init);
+  ({ settings, engines, versions } = init);
+  if (init.themeFile) try { ClassicTheme.loadThemes(init.themeFile); } catch {} // the main process has checked it already
   privateWindow = init.private;
   document.body.classList.toggle('private-window', privateWindow);
   applyTheme(settings);

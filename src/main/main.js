@@ -32,7 +32,7 @@ const WEB = 'persist:web'; // normal tabs; 'private' has no persist: prefix, so 
 const PRIVATE = 'private';
 const GESTURE_MS = 2000;
 const readers = new Map(); // reader-view pages by token
-let vault, logins, store, blocking, extensions, downloads, updates, restored = false, themeData, themeError = '';
+let vault, logins, store, blocking, extensions, downloads, updates, restored = false, themeFile = '', themeError = '';
 const windows = new Map(); // UI webContents id -> window state { win, tabs, activeId, area, frozen, htmlFullscreen, private }
 const owners = new Map(); // tab webContents id -> window state
 let lastFocused = null;
@@ -41,15 +41,17 @@ const live = (w) => w && !w.win.isDestroyed();
 const send = (w, channel, payload) => { if (live(w)) w.win.webContents.send(channel, payload); };
 const sendAll = (channel, payload) => { for (const w of windows.values()) send(w, channel, payload); };
 const active = (w) => w.tabs.get(w.activeId);
-const theme = () => Theme.resolve(themeData, store.data);
+const theme = () => Theme.resolve(store.data);
 const privacy = () => Privacy.normalize(store.data.privacy);
 const privateTabCount = () => [...owners.values()].reduce((n, w) => n + [...w.tabs.values()].filter((t) => t.private).length, 0);
 
+// The user's own themes.json (Classic Look theme file format). The UI window loads the same text.
 function loadThemes() {
-  themeData = require('../shared/themes.json');
   const custom = path.join(app.getPath('userData'), 'themes.json');
   try {
-    themeData = Theme.merge(themeData, JSON.parse(fs.readFileSync(custom, 'utf8')));
+    const text = fs.readFileSync(custom, 'utf8');
+    Theme.loadThemes(text);
+    themeFile = text;
   } catch (e) {
     if (e.code !== 'ENOENT') themeError = `themes.json was ignored: ${e.message}`;
   }
@@ -1032,7 +1034,7 @@ else {
       if (asked) createTab(w, { url: asked });
     }
     else update(w);
-    return { settings: publicSettings(), themeData, themeError, engines: ENGINES, platform: process.platform, maximized: w.win.isMaximized(),
+    return { settings: publicSettings(), themeFile, themeError, engines: ENGINES, platform: process.platform, maximized: w.win.isMaximized(),
       private: w.private, versions: { app: app.getVersion(), chromium: process.versions.chrome } };
   });
   handle('act', (w, name, ...args) => (Object.hasOwn(actions, name) ? actions[name](w, ...args) : undefined));
