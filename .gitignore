@@ -1,3 +1,4 @@
 node_modules/
 dist/
 src/main/preload.bundle.js
+src/shared/theme.bundle.js
