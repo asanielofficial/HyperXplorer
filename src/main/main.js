@@ -80,8 +80,10 @@ function saveSession() {
   for (const w of windows.values()) {
     if (w.private || !live(w)) continue;
     for (const t of w.tabs.values()) {
-      const u = t.private || t.view.webContents.isDestroyed() ? '' : t.view.webContents.getURL();
-      if (/^(https?|file):/i.test(u)) (t.pinned ? pinned : urls).push(u);
+      // A window that is closing can already have torn its views down.
+      const wc = t?.view?.webContents;
+      const u = t?.private || !wc || wc.isDestroyed() ? '' : wc.getURL();
+      if (t && /^(https?|file):/i.test(u)) (t.pinned ? pinned : urls).push(u);
     }
   }
   if (!urls.length && !pinned.length) return;
@@ -95,7 +97,7 @@ function update(w) {
   update.timer = setTimeout(saveSession, 1500);
   for (const gid of [...(w.groups?.keys() || [])]) if (![...w.tabs.values()].some((t) => t.group === gid)) w.groups.delete(gid);
   if (w.split && !w.split.every((id) => w.tabs.has(id))) w.split = null;
-  const list = [...w.tabs.values()].filter((t) => !t.view.webContents.isDestroyed()).sort((a, b) => !!b.pinned - !!a.pinned)
+  const list = [...w.tabs.values()].filter((t) => t?.view?.webContents && !t.view.webContents.isDestroyed()).sort((a, b) => !!b.pinned - !!a.pinned)
     .map((t) => ({ ...tabState(t), group: t.group || '', split: w.split ? (w.split[0] === t.id ? 'left' : w.split[1] === t.id ? 'right' : '') : '' }));
   send(w, 'tabs', { tabs: list, activeId: w.activeId, private: w.private, groups: [...(w.groups || [])].map(([id, g]) => ({ id, ...g })) });
   const t = list.find((x) => x.id === w.activeId);
