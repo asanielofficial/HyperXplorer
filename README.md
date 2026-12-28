@@ -94,6 +94,12 @@ nothing is installed. Extensions do not run in private tabs.
 - *Cookies and site data:* Tools > Cookies and Site Data lists every site with cookies, lets you remove single cookies, delete everything a site stored (cookies and local storage) or delete all cookies. Cookie values are never shown.
 - *Site information:* click the "Internet" zone in the status bar (or Tools > Site Information) to see whether the page is encrypted, how many cookies and blocked trackers it has, and to forget remembered permissions.
 
+**The suite: Mail, Calendar and Contacts (0.13):** a *Suite Bar* sits at the bottom left of the browser (Browser, Mail, Calendar, Contacts). Like every toolbar it can be dragged elsewhere, hidden from View > Toolbars, or locked. Each app opens in its own window, with the same Classic Look theme and sizes, and its own bottom-left buttons to jump between apps. Data is stored in your profile folder (`contacts.json`, `calendar.json`, `mail.json`).
+- *Contacts:* groups, search, a detail card, import from .vcf and CSV (Google Contacts and Outlook layouts; duplicates are merged), export to .vcf or CSV, and "Send Email" (opens the composer). People you write to are added automatically and suggested when you type in To/Cc/Bcc.
+- *Calendar:* several coloured calendars, Month, Week, Day and Agenda views, events with all-day, location, notes, repeats (daily, weekly on chosen days, monthly, yearly, with an end date or count), delete one occurrence or the whole series, desktop reminders (works while the app runs), .ics import and export, and read-only subscriptions to .ics links (refreshed hourly).
+- *Mail:* IMAP and SMTP with presets for Gmail, Outlook, iCloud, Yahoo and Fastmail, or any server. Folders with unread counts, search, reading (HTML mail is shown in a sandbox with scripts and remote pictures blocked, links open in the browser), flag, mark unread, move (drag to a folder), delete (to Trash), compose, reply, reply all, forward, attachments in and out, and a copy of sent mail in Sent. Account passwords are kept in the encrypted password vault (they do not appear in the password manager list); the first account sets the vault up.
+- *Not in 0.13 yet:* CalDAV and CardDAV sync, drafts, rich-text composing, and loading remote pictures on request.
+
 **Preferences, tab looks and side bars (0.12):**
 - *Preferences* (Tools > Preferences, Ctrl+,; formerly Internet Options) is regrouped into General (home, search, start-up, default browser, updates), Appearance (mode, theme, colour, sizes), Tabs, Privacy (blocking), Security (HTTPS-only, clear on exit, saved-password options, shortcuts to Passwords, Cookies and Site Permissions), Downloads and Keyboard.
 - *Tab looks:* Classic (flat, IE 6/7) or Rounded (IE 8/9), tab width 100 to 260 px, and a close button that always shows or only on the active/hovered tab. The Tabs page also puts the tab bar above the toolbars, beside the menu bar, below the toolbars, at the bottom or down the left side.
@@ -115,6 +121,7 @@ again when you change colors there. The Color tint is a JavaScript port in `src/
 
 ## Limits
 
+- Mail needs an app password for Gmail, iCloud, Yahoo and Fastmail. Microsoft has turned off plain-password IMAP for personal Outlook.com accounts and many work accounts, and OAuth sign-in is not built in, so those may not connect. Mail was tested against a local test IMAP/SMTP server, not against the real providers.
 - No sync. Passwords import from a CSV file only: other browsers' encrypted profiles and cookies are not read. The keychain option needs a working system keyring (on Linux Mint, GNOME Keyring or KWallet); without one only the master password is offered. With a master password, a forgotten password cannot be recovered (the vault can only be deleted).
 - Extensions: Electron supports only part of the Chrome extension API. **uBlock Origin itself does not work here**
   (it loads but blocks nothing, so it is not offered); the built-in filter lists do that job. Simple extensions such as

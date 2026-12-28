@@ -309,3 +309,10 @@ body[data-tabstyle="rounded"] .tab.grouped { box-shadow: inset 0 3px var(--group
 body[data-tabstyle="rounded"] [data-dock="bottom"] .tab { border-radius: 0 0 8px 8px; }
 body[data-tabstyle="rounded"] .side .tab { border-radius: 8px; }
 body[data-tabclose="hover"] .tab:not(.on):not(:hover):not(:focus-within) > button:last-child { visibility: hidden; }
+
+/* suite bar */
+#suitebar { display: flex; align-items: center; gap: 2px; }
+#suitebar .tool { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+#suitebar .tool img { width: calc(18px * var(--is)); height: calc(18px * var(--is)); }
+.small-icons #suitebar .tool span { display: none; }
+.bar[data-bar="suite"] { flex: 0 0 auto; padding: 1px 2px; }

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, session, protocol, dialog, clipboard, shell, screen, net, safeStorage, nativeImage, ClipboardItem } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Notification, session, protocol, dialog, clipboard, shell, screen, net, safeStorage, nativeImage, ClipboardItem } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL, fileURLToPath } = require('url');
@@ -19,6 +19,7 @@ const { readHistory, mergeHistory } = require('./history-import');
 const crypto = require('crypto');
 const { Vault } = require('./vault');
 const { Logins } = require('./logins');
+const { Suite } = require('./suite');
 const { toURL, ENGINES } = require('../shared/address');
 
 app.setName('HyperXplorer');
@@ -32,14 +33,14 @@ const WEB = 'persist:web'; // normal tabs; 'private' has no persist: prefix, so 
 const PRIVATE = 'private';
 const GESTURE_MS = 2000;
 const readers = new Map(); // reader-view pages by token
-let vault, logins, store, blocking, extensions, downloads, updates, restored = false, themeData, themeError = '';
+let suite, vault, logins, store, blocking, extensions, downloads, updates, restored = false, themeData, themeError = '';
 const windows = new Map(); // UI webContents id -> window state { win, tabs, activeId, area, frozen, htmlFullscreen, private }
 const owners = new Map(); // tab webContents id -> window state
 let lastFocused = null;
 
 const live = (w) => w && !w.win.isDestroyed();
 const send = (w, channel, payload) => { if (live(w)) w.win.webContents.send(channel, payload); };
-const sendAll = (channel, payload) => { for (const w of windows.values()) send(w, channel, payload); };
+const sendAll = (channel, payload) => { for (const w of windows.values()) send(w, channel, payload); if (channel === 'settings') suite?.settingsChanged(); };
 const active = (w) => w.tabs.get(w.activeId);
 const theme = () => Theme.resolve(themeData, store.data);
 const privacy = () => Privacy.normalize(store.data.privacy);
@@ -694,7 +695,7 @@ const actions = {
     if (ask.response !== 0) return { ok: true, saved: false };
     const r = await dialog.showSaveDialog(w.win, { defaultPath: path.join(downloads.dir, 'HyperXplorer Passwords.csv'), filters: [{ name: 'CSV', extensions: ['csv'] }] });
     if (r.canceled || !r.filePath) return { ok: true, saved: false };
-    return guard(async () => { fs.writeFileSync(r.filePath, Passwords.toCSV(vault.entries), { mode: 0o600 }); return { saved: true }; });
+    return guard(async () => { fs.writeFileSync(r.filePath, Passwords.toCSV(vault.entries.filter((e) => !e.origin.startsWith('mail:'))), { mode: 0o600 }); return { saved: true }; });
   },
   downloadList: () => downloads.list(),
   downloadOpen: (_w, id) => downloads.open(id),
@@ -758,6 +759,7 @@ const actions = {
   focusPage: (w) => wcOf(w)?.focus(),
   focusUI: (w) => w.win.webContents.focus(),
   refreshUI: (w) => update(w),
+  openApp: (_w, name) => { suite?.open(String(name)); },
   minimize: (w) => w.win.minimize(),
   maximize: (w) => (w.win.isMaximized() ? w.win.unmaximize() : w.win.maximize()),
   fullscreen: (w) => w.win.setFullScreen(!w.win.isFullScreen()),
@@ -1084,6 +1086,21 @@ else {
       changed: () => sendAll('settings', publicSettings()),
     } });
     downloads = new Downloads(store, () => {});
+    suite = new Suite({
+      afterVault: () => { logins.touch(); logins.host.changed(); },
+      mailOptions: process.env.HYPERXPLORER_MAIL_TEST ? JSON.parse(process.env.HYPERXPLORER_MAIL_TEST) : {}, // lets the automated tests talk to a fake mail server
+      electron: { BrowserWindow, ipcMain, dialog, Notification, net, screen, shell }, dir: app.getPath('userData'), store, vault, version: app.getVersion(),
+      settings: () => { const d = store.data; return { theme: d.theme, darkMode: d.darkMode, colour: d.colour, scale: Scale.normalize(d.scale) }; },
+      themeData: () => themeData, scale: () => Scale.normalize(store.data.scale),
+      openExternal: (url) => shell.openExternal(url),
+      browser: { focus: () => {
+        const w = [...windows.values()].find((x) => !x.private && live(x));
+        if (!w) return createWindow();
+        if (w.win.isMinimized()) w.win.restore();
+        w.win.show(); w.win.focus();
+        return w;
+      } },
+    });
     let told = '';
     updates = new Updates(async () => {
       sendAll('settings', publicSettings());
@@ -1154,7 +1171,7 @@ else {
   app.on('window-all-closed', () => app.quit());
   let wiped = false;
   app.on('before-quit', (e) => {
-    saveSession(); store?.flush();
+    saveSession(); store?.flush(); suite?.close();
     if (wiped || !store || !privacy().clearOnExit) return;
     e.preventDefault();
     wiped = true;

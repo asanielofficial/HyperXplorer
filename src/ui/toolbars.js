@@ -52,6 +52,7 @@ const Toolbars = (() => {
     if (focused?.isConnected && focused !== document.body) focused.focus();
     drawButtons();
     drawLinks();
+    drawSuite();
     requestAnimationFrame(reportArea);
   }
 
@@ -165,6 +166,17 @@ const Toolbars = (() => {
       { label: 'Move Later', disabled: index === settings.links.length - 1, run: () => saveLinks(shift(settings.links, index, 1)) },
       { label: 'Remove', run: () => saveLinks(settings.links.filter((_l, i) => i !== index)) },
     ]);
+  }
+
+  // The suite bar: one button per app. Mail, Calendar and Contacts open in windows of their own.
+  const SUITE = [['browser', 'Browser', 'app'], ['mail', 'Mail', 'mail'], ['calendar', 'Calendar', 'calendar'], ['contacts', 'Contacts', 'contacts']];
+  function drawSuite() {
+    $('suitebar').replaceChildren(...SUITE.map(([id, label, icon]) => {
+      const b = el('button', { className: 'tool', type: 'button', title: id === 'browser' ? 'Browser (this window)' : label },
+        el('img', { src: ICONS[icon], alt: '' }), el('span', { textContent: label }));
+      b.onclick = () => act('openApp', id);
+      return b;
+    }));
   }
 
   function drawLinks() {
