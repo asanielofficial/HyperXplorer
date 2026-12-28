@@ -484,6 +484,22 @@ const actions = {
     return { ui: Scale.normalize(store.data.scale).ui };
   },
   muteTab: (w, id) => { const t = w.tabs.get(id ?? w.activeId); if (t) { t.view.webContents.audioMuted = !t.view.webContents.audioMuted; update(w); } },
+  // Drag-and-drop ordering: put the tab before another one (or last). A tab dropped inside a group joins it.
+  moveTabTo: (w, id, beforeId) => {
+    const t = w.tabs.get(id);
+    if (!t || id === beforeId) return;
+    const ids = [...w.tabs.keys()].filter((k) => k !== id);
+    const at = beforeId && ids.includes(beforeId) ? ids.indexOf(beforeId) : ids.length;
+    ids.splice(at, 0, id);
+    const prev = w.tabs.get(ids[at - 1]), next = w.tabs.get(ids[at + 1]);
+    if (t.pinned) delete t.group;
+    else if (prev?.group && prev.group === next?.group) t.group = prev.group;
+    else if (t.group && prev?.group !== t.group && next?.group !== t.group) delete t.group;
+    reorder(w, ids);
+    update(w);
+  },
+  notesGet: () => String(store.data.notes || ''),
+  notesSet: (_w, text) => { store.set({ notes: String(text || '').slice(0, 50000) }); },
   moveTab: (w, id) => {
     const t = w.tabs.get(id);
     if (!t || w.tabs.size < 2) return;
@@ -796,7 +812,7 @@ function publicSettings() {
   return {
     theme: d.theme, darkMode: d.darkMode, colour: d.colour, home: d.home, search: d.search,
     favorites: d.favorites, history: d.history.slice(0, 200),
-    scale: Scale.normalize(d.scale), toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
+    scale: Scale.normalize(d.scale), tabs: Scale.tabs(d.tabs), toolbars: Layout.normalize(d.toolbars), links: Array.isArray(d.links) ? d.links : [],
     presets: cleanPresets(d.presets), privacy: privacy(), extensionCount: extensions ? extensions.all.length : 0,
     downloads: { dir: downloads.settings.dir, ask: downloads.settings.ask, effective: downloads.dir },
     vault: logins.status(), startup: startup(), keys: store.data.keys || {}, autoUpdate: d.autoUpdate !== false, update: updates.info, updatesSupported: updates.supported, defaultBrowser: isDefault(), filters: blocking?.status || { state: 'off', updated: 0, rules: 0, error: '' },
@@ -829,6 +845,7 @@ function saveSettings(_w, patch) {
   if (typeof patch.autoUpdate === 'boolean') clean.autoUpdate = patch.autoUpdate;
   if (patch.toolbars) clean.toolbars = Layout.normalize(patch.toolbars);
   if (patch.scale && typeof patch.scale === 'object') clean.scale = Scale.normalize(patch.scale);
+  if (patch.tabs && typeof patch.tabs === 'object') clean.tabs = Scale.tabs(patch.tabs);
   let lists = false;
   if (patch.privacy) {
     clean.privacy = Privacy.normalize(patch.privacy);
@@ -837,7 +854,7 @@ function saveSettings(_w, patch) {
   }
   store.set(clean);
   // Redraw built-in pages when something they show has changed.
-  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy', 'downloads', 'startup', 'autoUpdate', 'keys', 'passwords', 'scale'].includes(k))) {
+  if (Object.keys(clean).some((k) => !['toolbars', 'links', 'presets', 'privacy', 'downloads', 'startup', 'autoUpdate', 'keys', 'passwords', 'scale', 'tabs'].includes(k))) {
     for (const w of windows.values()) for (const t of w.tabs.values()) if (t.view.webContents.getURL().startsWith('classic:')) t.view.webContents.reload();
   }
   if (clean.scale) applyScale();

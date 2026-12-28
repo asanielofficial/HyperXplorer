@@ -76,7 +76,7 @@ async function siteInfo() {
       line('Connection', info.kind === 'secure' ? 'Encrypted (HTTPS). Others on the network cannot read what you send.' : 'Not encrypted (HTTP). Do not enter passwords or personal details.'),
       line('Cookies', info.private ? 'Private tab: nothing is kept after it closes.' : `${info.cookies} stored for this site`),
       line('Trackers', `${info.blocked} blocked on this page`),
-      line('HTTPS-only', info.httpsOnly ? 'On' : 'Off (Internet Options > Privacy)'),
+      line('HTTPS-only', info.httpsOnly ? 'On' : 'Off (Preferences > Security)'),
       el('p', { textContent: info.perms.length ? 'Remembered permissions for this site:' : 'No remembered permissions for this site.' }),
       ...info.perms.map((p) => el('div', { className: 'row' }, el('span', { textContent: `${PERMISSION_NAMES[p.permission] || p.permission}: ${p.value === 'allow' ? 'allowed' : 'blocked'}` }),
         el('button', { className: 'push', textContent: 'Forget', onclick: async () => { await act('permRemove', p.key); await closeOverlay(); siteInfo(); } }))));

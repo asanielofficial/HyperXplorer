@@ -37,5 +37,12 @@
     const text = n.text / 100, icons = n.icons / 100;
     return { ts: text, is: icons, ti: Math.max(text, icons), tb: n.title / 100 };
   };
-  return { DEFAULT, LIMITS, PRESETS, STEPS, normalize, step, vars };
+  // How tabs look: classic (flat, IE6/7) or rounded (IE8/9), their width, and when the close button shows.
+  const TABS = { style: 'classic', width: 190, close: 'always' };
+  const tabs = (s) => {
+    const t = s && typeof s === 'object' ? s : {};
+    const w = Math.round(Number(t.width));
+    return { style: t.style === 'rounded' ? 'rounded' : 'classic', width: Number.isFinite(w) ? Math.min(260, Math.max(100, w)) : TABS.width, close: t.close === 'hover' ? 'hover' : 'always' };
+  };
+  return { DEFAULT, LIMITS, PRESETS, STEPS, TABS, tabs, normalize, step, vars };
 });

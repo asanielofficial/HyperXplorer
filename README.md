@@ -53,7 +53,7 @@ your own, and exports or imports them as `.hxlayout.json` files to share between
 kept out of History, and their cookies and temporary files are deleted when the last private tab closes.
 Ads, trackers and (optionally) cookie banners are blocked using filter lists, which download on first run and
 refresh every three days. The shield button turns blocking off for one site; Tools > Allow Pop-ups from This Site
-does the same for pop-ups. Tools > Internet Options > Privacy changes the lists and the site exceptions.
+does the same for pop-ups. Tools > Preferences > Privacy changes the lists and the site exceptions.
 
 **Extensions (0.4):** Tools > Manage Extensions... installs from the Chrome Web Store (paste its address, or press
 Web Store and use "Add to Chrome" there) or from disk (an unpacked folder, or a `.zip` of one). Extension buttons
@@ -63,18 +63,18 @@ nothing is installed. Extensions do not run in private tabs.
 **Upkeep (0.5):**
 - *Toolbars snap together:* bars in a row stay snug against each other at any window width. The spare room goes to the Tab Bar, Address Bar or Links (the Menu Bar only takes it when nothing else in its row can use it).
 - *Resize toolbars:* where bars share a row, drag the boundary between them to set a width (double-click to reset). It is saved with the layout.
-- *Start with:* Internet Options > General chooses your home page, the tabs from last time (private tabs are never kept), or a list of pages.
-- *Downloads:* choose the folder (or ask each time) in Internet Options > General; Tools > Downloads (Ctrl+J) lists them with Open, Show and Cancel.
+- *Start with:* Preferences > General chooses your home page, the tabs from last time (private tabs are never kept), or a list of pages.
+- *Downloads:* choose the folder (or ask each time) in Preferences > General; Tools > Downloads (Ctrl+J) lists them with Open, Show and Cancel.
 - *Import Favorites:* Favorites > Import Favorites... finds Chrome, Edge, Brave, Chromium and Vivaldi bookmarks, and reads Firefox backups or any exported bookmarks HTML file from disk.
-- *Default browser:* Internet Options > General (it also asks once on first run of an installed build). Windows 10 opens its Default apps page for the final choice.
-- *Updates:* installed Windows builds and the Linux AppImage check GitHub Releases, download in the background, and ask to restart. Turn it off in Internet Options.
+- *Default browser:* Preferences > General (it also asks once on first run of an installed build). Windows 10 opens its Default apps page for the final choice.
+- *Updates:* installed Windows builds and the Linux AppImage check GitHub Releases, download in the background, and ask to restart. Turn it off in Preferences.
 
 **Tabs and pages (0.6):**
 - *Tabs:* right-click a tab to pin, duplicate, reload or close it (or the others, or those to the right). Pinned tabs are small, come first and return at the next start. Ctrl+Shift+T reopens a closed tab; Ctrl+Shift+A searches open tabs.
 - *Reader View* (View menu, Ctrl+Alt+R) shows a page's article in a clean layout, using Mozilla's Readability. Press it again to go back. *Save as PDF* is in the File menu.
 - *Zoom* is remembered for each site.
-- *Keyboard:* Internet Options > Keyboard rebinds every shortcut (a key already in use moves to the new command). Menus show your keys.
-- *Colour:* Internet Options > Themes has a custom accent colour picker besides the named colours. The toolbar buttons were already editable (View > Toolbars > Customize).
+- *Keyboard:* Preferences > Keyboard rebinds every shortcut (a key already in use moves to the new command). Menus show your keys.
+- *Colour:* Preferences > Themes has a custom accent colour picker besides the named colours. The toolbar buttons were already editable (View > Toolbars > Customize).
 
 **Import, local files and passwords (0.8):**
 - *Import history:* Favorites > Import from Another Browser... lists each Chrome, Edge, Brave, Chromium, Vivaldi and Firefox profile it finds, with a Bookmarks and a History button. History is read from a copy of the other browser's database, so it can stay open.
@@ -84,7 +84,7 @@ nothing is installed. Extensions do not run in private tabs.
 **Tabs, page tools and privacy (0.9):**
 - *Tabs:* a tab playing sound shows a speaker button (click to mute); the tab menu also has Mute Tab and Move to New Window (private tabs stay in their window).
 - *Screenshots:* File > Screenshot (Ctrl+Shift+S) saves the visible page as PNG, "Screenshot of Whole Page" captures it all (up to 16000 pixels tall), and Copy Screenshot puts the visible page on the clipboard. View > Picture in Picture (Ctrl+Alt+P) pops the playing video out into a small window.
-- *HTTPS-only:* Internet Options > Privacy. Web addresses typed or followed as http are opened as https first. If the site has no secure version you get a warning page with a "continue" link, which lets that site through for two minutes. Local addresses, IP numbers and one-word names are left alone.
+- *HTTPS-only:* Preferences > Privacy. Web addresses typed or followed as http are opened as https first. If the site has no secure version you get a warning page with a "continue" link, which lets that site through for two minutes. Local addresses, IP numbers and one-word names are left alone.
 - *Site permissions:* when a site asks for your camera, microphone, location or notifications, tick "Remember my choice" to stop the question coming back. Tools > Site Permissions lists and forgets those choices. Private tabs never remember.
 - *Clear on exit:* the same Privacy page can delete history, cookies and cached files each time you close the browser (the start-up tabs and Favorites are kept, and passwords are untouched).
 
@@ -94,14 +94,20 @@ nothing is installed. Extensions do not run in private tabs.
 - *Cookies and site data:* Tools > Cookies and Site Data lists every site with cookies, lets you remove single cookies, delete everything a site stored (cookies and local storage) or delete all cookies. Cookie values are never shown.
 - *Site information:* click the "Internet" zone in the status bar (or Tools > Site Information) to see whether the page is encrypted, how many cookies and blocked trackers it has, and to forget remembered permissions.
 
-**Sizes (0.11):** Internet Options > Themes has a Size section with four presets (Compact 85%, Normal, Large 125%, Extra Large 150%) and four sliders:
+**Preferences, tab looks and side bars (0.12):**
+- *Preferences* (Tools > Preferences, Ctrl+,; formerly Internet Options) is regrouped into General (home, search, start-up, default browser, updates), Appearance (mode, theme, colour, sizes), Tabs, Privacy (blocking), Security (HTTPS-only, clear on exit, saved-password options, shortcuts to Passwords, Cookies and Site Permissions), Downloads and Keyboard.
+- *Tab looks:* Classic (flat, IE 6/7) or Rounded (IE 8/9), tab width 100 to 260 px, and a close button that always shows or only on the active/hovered tab. The Tabs page also puts the tab bar above the toolbars, beside the menu bar, below the toolbars, at the bottom or down the left side.
+- *Drag tabs:* drag a tab to reorder it (a marker shows where it lands, and dropping inside a group joins it); drag it well away from the tab strip to open it in a new window.
+- *Side bars:* the Favorites/History bar now has four buttons: Favorites, History, Downloads (live progress, click to open, x to cancel) and Notes (a scratchpad saved on this computer). View/Favorites menu: Show Downloads Bar (Ctrl+Shift+J), Show Notes Bar (Ctrl+Alt+N).
+
+**Sizes (0.11):** Preferences > Themes has a Size section with four presets (Compact 85%, Normal, Large 125%, Extra Large 150%) and four sliders:
 - *Interface* (75% to 200%) scales everything in the window, the title bar and window frame included, and keeps pages lined up.
 - *Text* (80% to 200%), *Icons* (75% to 250%) and *Title bar* (75% to 250%, with the window frame) then adjust those parts on their own.
 - View > Larger Interface / Smaller Interface / Normal Interface Size (Ctrl+Alt+Plus, Ctrl+Alt+Minus, Ctrl+Alt+0) change the interface size quickly. They are separate from page zoom (Ctrl+Plus/Minus), and can be rebound under Keyboard.
 
 **Branding (0.7):** the logo is a black-and-violet pair of scimitar blades forming the X, ringed by a gold orbit. It is the app icon, the title-bar icon and the spinner (the ring turns while a page loads). Everything is drawn from `src/shared/brand.js`; `npm run brand` redraws the files in `brand/` (see `brand/brand-sheet.png` for colours and usage).
 
-**Themes:** Tools > Internet Options. To add your own, put a `themes.json` (same shape as Classic Look's
+**Themes:** Tools > Preferences. To add your own, put a `themes.json` (same shape as Classic Look's
 `examples/plum.json`) in the folder opened by Tools > Open Settings Folder, then restart.
 
 The theming follows `THEMING.md`. `src/shared/themes.json` is a copy of the repository's file, so copy it

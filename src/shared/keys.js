@@ -10,6 +10,7 @@
     focusAddress: ['Go to Address Bar', ['Ctrl+L', 'Alt+D', 'F6']], back: ['Back', ['Alt+Left']], forward: ['Forward', ['Alt+Right']],
     reload: ['Refresh', ['Ctrl+R', 'F5']], hardReload: ['Refresh Without Cache', ['Ctrl+Shift+R']], home: ['Home Page', ['Alt+Home']],
     addFavorite: ['Add to Favorites', ['Ctrl+D']], showFavorites: ['Favorites Panel', ['Ctrl+I']], showHistory: ['History Panel', ['Ctrl+H']],
+    showDownloadsPanel: ['Downloads Panel', ['Ctrl+Shift+J']], showNotes: ['Notes Panel', ['Ctrl+Alt+N']],
     downloads: ['Downloads', ['Ctrl+J']], findBar: ['Find on This Page', ['Ctrl+F']], reader: ['Reader View', ['Ctrl+Alt+R']],
     passwords: ['Passwords', ['Ctrl+Shift+K']], fillLogin: ['Fill Saved Login', ['Ctrl+Shift+L']],
     openFile: ['Open File', ['Ctrl+O']], savePage: ['Save Page As', ['Ctrl+S']], print: ['Print', ['Ctrl+P']], viewSource: ['View Source', ['Ctrl+U']],
@@ -18,7 +19,7 @@
     uiZoomIn: ['Larger Interface', ['Ctrl+Alt+=', 'Ctrl+Alt++']], uiZoomOut: ['Smaller Interface', ['Ctrl+Alt+-']], uiZoomReset: ['Normal Interface Size', ['Ctrl+Alt+0']],
     splitView: ['Split View', ['Ctrl+Alt+S']],
     screenshot: ['Screenshot', ['Ctrl+Shift+S']], pip: ['Picture in Picture', ['Ctrl+Alt+P']],
-    clearData: ['Delete Browsing History', ['Ctrl+Shift+Delete']], preferences: ['Internet Options', ['Ctrl+,']],
+    clearData: ['Delete Browsing History', ['Ctrl+Shift+Delete']], preferences: ['Preferences', ['Ctrl+,']],
   };
 
   const NAMES = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Escape: 'Esc', ' ': 'Space' };
