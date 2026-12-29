@@ -140,8 +140,9 @@ class Logins {
     if (!this.vault.unlocked) return [];
     this.touch();
     const counts = new Map();
-    for (const e of this.vault.entries) counts.set(e.password, (counts.get(e.password) || 0) + 1);
-    return this.vault.entries.map((e) => ({
+    const mine = this.vault.entries.filter((e) => !e.origin.startsWith('mail:')); // mail account passwords live in the vault but not in this list
+    for (const e of mine) counts.set(e.password, (counts.get(e.password) || 0) + 1);
+    return mine.map((e) => ({
       id: e.id, origin: e.origin, host: P.hostOf(e.origin), name: e.name, username: e.username, used: e.used, modified: e.modified,
       weak: P.strength(e.password).score <= 1, reused: counts.get(e.password) > 1,
     })).sort((a, b) => a.host.localeCompare(b.host) || a.username.localeCompare(b.username));

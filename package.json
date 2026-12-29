@@ -1,7 +1,7 @@
 {
   "name": "hyperxplorer",
   "productName": "HyperXplorer",
-  "version": "0.11.0",
+  "version": "0.13.0",
   "description": "A Chromium web browser with a classic desktop layout, themed with Classic Look",
   "main": "src/main/main.js",
   "license": "MIT",
@@ -17,7 +17,9 @@
   "devDependencies": {
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "hoodiecrow-imap": "^3.3.1",
+    "smtp-server": "^3.23.4"
   },
   "build": {
     "appId": "com.asanielofficial.hyperxplorer",
@@ -126,6 +128,10 @@
     "adm-zip": "^0.5.18",
     "electron-chrome-extensions": "^4.10.0",
     "electron-chrome-web-store": "^0.13.0",
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "ical.js": "^2.2.1",
+    "imapflow": "^2.15.2",
+    "mailparser": "^3.15.15",
+    "nodemailer": "^11.4.1"
   }
 }

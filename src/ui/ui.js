@@ -126,17 +126,57 @@ function addFavorite() {
   setStatus('Added to Favorites.');
 }
 
+const PANELS = [['favorites', 'Favorites'], ['history', 'History'], ['downloads', 'Downloads'], ['notes', 'Notes']];
+let explorerTimer = 0, notesSave = 0;
+
 async function renderExplorer() {
   $('explorer').hidden = !explorerMode;
   Toolbars.state();
+  clearInterval(explorerTimer);
   if (!explorerMode) return;
-  const favorites = explorerMode === 'favorites';
+  const mode = explorerMode;
+  $('explorertitle').textContent = PANELS.find(([id]) => id === mode)[1];
+  $('explorertabs').replaceChildren(...PANELS.map(([id, name]) => {
+    const b = el('button', { className: 'push' + (id === mode ? ' on' : ''), type: 'button', textContent: name, role: 'tab', ariaSelected: String(id === mode) });
+    b.dataset.panel = id;
+    b.onclick = () => { explorerMode = id; renderExplorer(); };
+    return b;
+  }));
+  const button = $('explorerbutton'), list = $('explorerlist'), notes = $('explorernotes');
+  list.hidden = mode === 'notes';
+  notes.hidden = mode !== 'notes';
+  button.hidden = mode === 'notes';
+  if (mode === 'notes') {
+    if (document.activeElement !== notes) notes.value = await act('notesGet');
+    notes.oninput = () => { clearTimeout(notesSave); notesSave = setTimeout(() => act('notesSet', notes.value), 400); };
+    return;
+  }
+  if (mode === 'downloads') {
+    button.textContent = 'Clear List';
+    button.onclick = async () => { await act('downloadClear'); renderExplorer(); };
+    const draw = async () => {
+      if (explorerMode !== 'downloads') return;
+      const items = await act('downloadList');
+      list.replaceChildren(...(items.length ? items.map((d) => {
+        const busy = d.state === 'progressing' || d.state === 'paused';
+        const text = d.state === 'completed' ? (d.exists ? size(d.received) : 'File moved or deleted') : busy
+          ? `${size(d.received)}${d.total ? ' of ' + size(d.total) : ''}${d.state === 'paused' ? ' (paused)' : ''}` : d.state === 'cancelled' ? 'Cancelled' : 'Failed';
+        const link = el('button', { className: 'link', title: d.url }, el('span', { textContent: d.name }), el('small', { textContent: text }));
+        link.onclick = () => (d.state === 'completed' && d.exists ? act('downloadOpen', d.id) : d.path ? act('downloadShow', d.id) : null);
+        const li = el('li', { className: 'dl' }, link);
+        if (busy) li.append(el('button', { className: 'remove', textContent: '×', title: 'Cancel', onclick: () => act('downloadCancel', d.id) }));
+        else if (d.path) li.append(el('button', { className: 'remove', textContent: '…', title: 'Show in folder', onclick: () => act('downloadShow', d.id) }));
+        return li;
+      }) : [el('li', { className: 'empty', textContent: 'Nothing has been downloaded.' })]));
+    };
+    await draw();
+    explorerTimer = setInterval(draw, 900);
+    return;
+  }
+  const favorites = mode === 'favorites';
   const items = favorites ? settings.favorites : await browser.history();
-  $('explorertitle').textContent = favorites ? 'Favorites' : 'History';
-  const button = $('explorerbutton');
   button.textContent = favorites ? 'Add...' : 'Clear...';
   button.onclick = favorites ? addFavorite : () => act('clearData');
-  const list = $('explorerlist');
   list.replaceChildren(...items.map((item) => {
     const link = el('button', { className: 'link', textContent: item.title || item.url, title: item.url });
     link.onclick = () => act('navigate', item.url);
@@ -231,16 +271,19 @@ async function importFavorites(message = '') {
   [['From File...', () => run('file')], ['Close', closeOverlay]]);
 }
 
-async function preferences(page = 'themes') {
+async function preferences(page = 'general') {
+  if (page === 'themes') page = 'appearance';
   if (!(await openOverlay('dialog'))) return;
   const draft = { scale: { ...settings.scale }, theme: settings.theme, darkMode: settings.darkMode, colour: settings.colour, home: settings.home, search: settings.search,
-    privacy: JSON.parse(JSON.stringify(settings.privacy)), downloads: { ...settings.downloads }, startup: { ...settings.startup, pages: [...settings.startup.pages] }, autoUpdate: settings.autoUpdate, keys: JSON.parse(JSON.stringify(settings.keys || {})) };
+    privacy: JSON.parse(JSON.stringify(settings.privacy)), downloads: { ...settings.downloads }, startup: { ...settings.startup, pages: [...settings.startup.pages] }, autoUpdate: settings.autoUpdate, keys: JSON.parse(JSON.stringify(settings.keys || {})), tabs: Scale.tabs(settings.tabs), passwords: { ...settings.vault?.settings } };
+  const layout0 = JSON.stringify(settings.toolbars);
+  let layout = JSON.parse(layout0);
   let capturing = null;
   const stopCapture = () => { capturing = null; if (keysCaptured) { keysCaptured = false; act('captureKeys', false); } };
 
   const draw = () => {
     const tabs = el('div', { className: 'tabs' });
-    for (const [id, name] of [['general', 'General'], ['privacy', 'Privacy'], ['keyboard', 'Keyboard'], ['themes', 'Themes']]) {
+    for (const [id, name] of [['general', 'General'], ['appearance', 'Appearance'], ['tabs', 'Tabs'], ['privacy', 'Privacy'], ['security', 'Security'], ['downloads', 'Downloads'], ['keyboard', 'Keyboard']]) {
       const tab = el('button', { className: 'tab' + (page === id ? ' on' : ''), textContent: name });
       tab.onclick = () => { stopCapture(); page = id; draw(); };
       tabs.append(tab);
@@ -302,13 +345,6 @@ async function preferences(page = 'themes') {
         pages.oninput = () => { draft.startup.pages = pages.value.split('\n'); };
         body.append(el('div', { className: 'setting' }, el('label', { className: 'name', textContent: '' }), el('div', { className: 'field', style: 'height:auto' }, pages)));
       }
-      const folder = el('input', { value: draft.downloads.dir, placeholder: settings.downloads.effective, spellcheck: false });
-      folder.oninput = () => { draft.downloads.dir = folder.value; };
-      const browse = el('button', { className: 'push', type: 'button', textContent: 'Browse...', onclick: async () => { const d = await act('chooseDownloadDir'); if (d) { draft.downloads.dir = d; draw(); } } });
-      const ask = el('input', { type: 'checkbox', checked: draft.downloads.ask });
-      ask.onchange = () => { draft.downloads.ask = ask.checked; };
-      body.append(el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Downloads' }), el('div', { className: 'field' }, folder), browse),
-        el('label', { className: 'check' }, ask, 'Ask where to save each download'));
       const def = el('div', { className: 'note', textContent: settings.defaultBrowser ? 'HyperXplorer is your default browser.' : 'HyperXplorer is not your default browser.' });
       const makeDef = el('button', { className: 'push', type: 'button', id: 'make-default', textContent: 'Make Default', disabled: settings.defaultBrowser });
       makeDef.onclick = async () => { const r = await act('makeDefault'); def.textContent = r.message; };
@@ -319,6 +355,16 @@ async function preferences(page = 'themes') {
         body.append(el('label', { className: 'check' }, auto, 'Download and install updates automatically'),
           el('div', { className: 'note', textContent: updateText() }));
       }
+    } else if (page === 'downloads') {
+      const folder = el('input', { value: draft.downloads.dir, placeholder: settings.downloads.effective, spellcheck: false });
+      folder.oninput = () => { draft.downloads.dir = folder.value; };
+      const browse = el('button', { className: 'push', type: 'button', textContent: 'Browse...', onclick: async () => { const d = await act('chooseDownloadDir'); if (d) { draft.downloads.dir = d; draw(); } } });
+      const ask = el('input', { type: 'checkbox', checked: draft.downloads.ask });
+      ask.onchange = () => { draft.downloads.ask = ask.checked; };
+      body.append(el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Downloads' }), el('div', { className: 'field' }, folder), browse),
+        el('label', { className: 'check' }, ask, 'Ask where to save each download'));
+      body.append(el('div', { className: 'setting' }, el('b', { textContent: 'List' }), el('button', { className: 'push', type: 'button', textContent: 'Show Downloads', onclick: () => { closeOverlay(); commands.downloads(); } }),
+        el('span', { className: 'note', textContent: 'Ctrl+Shift+J shows them in the side bar.' })));
     } else if (page === 'privacy') {
       const check = (label, key) => {
         const input = el('input', { type: 'checkbox', checked: draft.privacy[key] });
@@ -342,9 +388,57 @@ async function preferences(page = 'themes') {
       };
       body.append(check('Block ads', 'blockAds'), check('Block trackers', 'blockTrackers'),
         check('Block cookie banners and other annoyances (can break some sites)', 'blockAnnoyances'), check('Block pop-ups I did not ask for', 'blockPopups'),
-        check('HTTPS-only: open web sites securely, and warn before using plain http', 'httpsOnly'), check('Delete history, cookies and temporary files when I close the browser', 'clearOnExit'),
         status, update,
         el('div', { className: 'sitelists' }, sites('Blocking is off for', 'allowSites'), sites('Pop-ups allowed from', 'popupSites')));
+    } else if (page === 'security') {
+      const check = (label, key) => {
+        const input = el('input', { type: 'checkbox', checked: draft.privacy[key] });
+        input.onchange = () => { draft.privacy[key] = input.checked; };
+        return el('label', { className: 'check' }, input, label);
+      };
+      const pw = (label, key) => {
+        const input = el('input', { type: 'checkbox', checked: draft.passwords[key] !== false });
+        input.onchange = () => { draft.passwords[key] = input.checked; };
+        return el('label', { className: 'check' }, input, label);
+      };
+      const lock = el('select', { ariaLabel: 'Lock passwords' }, ...[[0, 'Never (until I lock it or quit)'], [5, 'After 5 minutes'], [15, 'After 15 minutes'], [60, 'After 1 hour']]
+        .map(([n, l]) => el('option', { value: n, textContent: l, selected: (draft.passwords.lockMinutes ?? 15) === n })));
+      lock.onchange = () => { draft.passwords.lockMinutes = Number(lock.value); };
+      const open = (text, fn) => el('button', { className: 'push', type: 'button', textContent: text, onclick: () => { closeOverlay(); fn(); } });
+      body.append(el('b', { textContent: 'Connections' }),
+        check('HTTPS-only: open web sites securely, and warn before using plain http', 'httpsOnly'),
+        el('b', { textContent: 'Leaving no trace' }),
+        check('Delete history, cookies and temporary files when I close the browser', 'clearOnExit'),
+        el('b', { textContent: 'Saved passwords' }),
+        pw('Offer to save passwords', 'offer'), pw('Fill a login when I click on a page with one saved login', 'autofill'),
+        ...(settings.vault?.mode === 'master' ? [el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Lock' }), lock)] : []),
+        el('b', { textContent: 'Manage' }),
+        el('div', { className: 'btnrow' }, open('Passwords...', commands.passwords), open('Cookies and Site Data...', commands.cookies), open('Site Permissions...', commands.sitePermissions)));
+    } else if (page === 'tabs') {
+      const t = draft.tabs;
+      const where = (() => { const f = Layout.find(layout, 'tabs'); if (!f) return 'none'; if (f.dock !== 'top') return f.dock; return layout.docks.top[f.row].includes('menu') ? 'menu' : f.row === 0 ? 'above' : 'below'; })();
+      const place = (to) => {
+        let l = Layout.move(layout, 'tabs', { dock: 'bottom', newRow: true });
+        if (to === 'above') l = Layout.move(l, 'tabs', { dock: 'top', row: 0, newRow: true });
+        else if (to === 'below') l = Layout.move(l, 'tabs', { dock: 'top', newRow: true });
+        else if (to === 'menu') { const m = Layout.find(l, 'menu'); l = Layout.move(l, 'tabs', { dock: 'top', row: m.row, newRow: false }); }
+        else if (to === 'left') l = Layout.move(l, 'tabs', { dock: 'left', newRow: true });
+        layout = l; draw();
+      };
+      const width = el('input', { type: 'range', min: 100, max: 260, step: 10, value: t.width, id: 'tab-width', style: 'flex:1', ariaLabel: 'Tab width' });
+      const wv = el('span', { textContent: t.width + ' px', style: 'width:52px;text-align:right' });
+      width.oninput = () => { t.width = Number(width.value); wv.textContent = t.width + ' px'; };
+      body.append(
+        radios('Look', 'tabstyle', [['classic', 'Classic (IE 6 and 7)'], ['rounded', 'Rounded (IE 8 and 9)']], t.style, (v) => { t.style = v; }),
+        radios('Close button', 'tabclose', [['always', 'Always show'], ['hover', 'Only on the active tab or when hovering']], t.close, (v) => { t.close = v; }),
+        el('div', { className: 'setting' }, el('label', { className: 'name', textContent: 'Width' }), width, wv),
+        el('div', { className: 'setting' }, el('b', { textContent: 'Position' }),
+          el('div', { className: 'choices' }, ...[['above', 'Above the toolbars'], ['menu', 'Beside the menu bar'], ['below', 'Below the toolbars'], ['bottom', 'Bottom of the window'], ['left', 'Left side']].map(([v, text]) => {
+            const input = el('input', { type: 'radio', name: 'tabpos', checked: v === where });
+            input.onchange = () => place(v);
+            return el('label', {}, input, text);
+          }))),
+        el('p', { className: 'note', textContent: 'Drag a tab to put it in a different place, or drag it away from the tab strip to open it in a new window. Drag toolbars themselves with View > Toolbars > Customize.' }));
     } else {
       body.append(radios('Mode', 'mode', [[false, 'Light'], [true, 'Dark']], draft.darkMode, (v) => { draft.darkMode = v; }));
       body.append(radios('Theme', 'theme', ClassicTheme.themes().map((t) => [t.id, t.name]), ClassicTheme.canonicalId(draft.theme), (v) => { draft.theme = v; }));
@@ -379,8 +473,14 @@ async function preferences(page = 'themes') {
       applyTheme(draft, preview);
       body.append(preview);
     }
-    const apply = () => { stopCapture(); return browser.save(draft); };
-    dialog('Internet Options', body, [['OK', async () => { await apply(); closeOverlay(); }], ['Cancel', closeOverlay], ['Apply', apply]]);
+    const apply = () => {
+      stopCapture();
+      const out = { ...draft };
+      if (JSON.stringify(layout) !== layout0) out.toolbars = layout;
+      return browser.save(out);
+    };
+    dialog('Preferences', body, [['OK', async () => { await apply(); closeOverlay(); }], ['Cancel', closeOverlay], ['Apply', apply]]);
+    overlay.querySelector('.dialog').style.width = '580px';
   };
   draw();
 }
@@ -434,7 +534,7 @@ const commands = {
   reopenTab: () => act('reopenTab'), reader: () => act('reader'), savePDF: () => act('savePDF'), tabSearch: () => tabSearch(),
   nextTab: () => stepTab(1), prevTab: () => stepTab(-1),
   focusAddress: async () => { await closeOverlay(); await Toolbars.reveal('address'); await act('focusUI'); $('address').focus(); $('address').select(); },
-  addFavorite, preferences: () => preferences(), showFavorites: () => toggleExplorer('favorites'), showHistory: () => toggleExplorer('history'),
+  addFavorite, preferences: () => preferences(), showFavorites: () => toggleExplorer('favorites'), showHistory: () => toggleExplorer('history'), showDownloadsPanel: () => toggleExplorer('downloads'), showNotes: () => toggleExplorer('notes'),
   newPrivateTab: () => act('newPrivateTab'), newPrivateWindow: () => act('newPrivateWindow'),
   toggleSiteBlocking: () => act('toggleSiteBlocking'), toggleSitePopups: () => act('toggleSitePopups'),
   search: () => act('navigate', engines[settings.search].url.split('/').slice(0, 3).join('/')),
@@ -472,7 +572,7 @@ const menus = {
     item('Larger Interface', 'uiZoomIn', 'Ctrl+Alt++'), item('Smaller Interface', 'uiZoomOut', 'Ctrl+Alt+-'), item('Normal Interface Size', 'uiZoomReset', 'Ctrl+Alt+0'), '-',
     item('Zoom In', 'zoomIn', 'Ctrl++'), item('Zoom Out', 'zoomOut', 'Ctrl+-'), item('Actual Size', 'zoomReset', 'Ctrl+0'), '-',
     item('Reader View', 'reader', 'Ctrl+Alt+R'), item('Picture in Picture', 'pip', 'Ctrl+Alt+P'), item('Split View', 'splitView', 'Ctrl+Alt+S'), item('Swap Split Sides', 'swapSplit'), item('Source', 'viewSource', 'Ctrl+U'), item('Developer Tools', 'devTools', 'F12'), item('Full Screen', 'fullscreen', 'F11')],
-  Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Import from Another Browser...', 'importFavorites'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), '-',
+  Favorites: () => [item('Add to Favorites', 'addFavorite', 'Ctrl+D'), item('Import from Another Browser...', 'importFavorites'), item('Show Favorites Bar', 'showFavorites', 'Ctrl+I'), item('Show Downloads Bar', 'showDownloadsPanel', 'Ctrl+Shift+J'), item('Show Notes Bar', 'showNotes', 'Ctrl+Alt+N'), '-',
     ...settings.favorites.slice(0, 25).map((f) => ({ label: f.title, run: () => act('navigate', f.url) }))],
   Tools: () => [item('Delete Browsing History...', 'clearData', 'Ctrl+Shift+Del'), '-',
     { label: 'Block Ads on This Site', checked: !!current()?.site && !current().siteBlockingOff, disabled: !current()?.site, run: () => act('toggleSiteBlocking') },
@@ -482,7 +582,7 @@ const menus = {
     { label: 'Color  ▸', run: () => choiceMenu('colour', [{ id: 'default', name: 'Default' }, ...ClassicTheme.colours()]) },
     item('Passwords...', 'passwords', 'Ctrl+Shift+K'), item('Site Information...', 'siteInfo'), item('Cookies and Site Data...', 'cookies'), item('Site Permissions...', 'sitePermissions'), item('Manage Extensions...', 'extensions'), item('Downloads', 'downloads', 'Ctrl+J'),
     { label: 'Open Settings Folder', run: () => act('openProfile') }, '-',
-    item('Internet Options...', 'preferences', 'Ctrl+,')],
+    item('Preferences...', 'preferences', 'Ctrl+,')],
   Help: () => [...(settings.updatesSupported ? [{ label: settings.update?.state === 'ready' ? `Restart to Install ${settings.update.version}` : 'Check for Updates', run: commands.checkUpdates }, '-'] : []), { label: 'About HyperXplorer', run: about }],
 };
 
@@ -594,7 +694,9 @@ function tabNode(tab, g) {
     const node = el('div', { className: 'tab' + (tab.id === state.activeId ? ' on' : '') + (tab.private ? ' private' : '') + (tab.pinned ? ' pinned' : '') + (g ? ' grouped' : '') + (tab.split ? ' split ' + tab.split : ''), role: 'tab', tabIndex: 0, title: tab.title },
       el('img', { src: tab.icon || ICONS.page, alt: '' }), el('span', { textContent: tab.title }), ...(tab.audible || tab.muted ? [sound] : []), close);
     if (g) node.style.setProperty('--group', g.color);
-    node.onclick = () => act('selectTab', tab.id);
+    node.dataset.id = tab.id;
+    node.onpointerdown = (e) => startTabDrag(e, tab);
+    node.onclick = () => { if (Date.now() - lastDrag > 250) act('selectTab', tab.id); };
     node.onkeydown = (e) => { if (e.key === 'Enter') act('selectTab', tab.id); };
     node.onauxclick = (e) => { if (e.button === 1) act('closeTab', tab.id); };
     node.oncontextmenu = (e) => {
@@ -619,6 +721,56 @@ function tabNode(tab, g) {
     };
     return node;
   }
+}
+
+// ---- dragging tabs: reorder them, or pull one out of the strip into its own window -------------------------
+
+let lastDrag = 0;
+function startTabDrag(e, tab) {
+  if (e.button !== 0 || e.target.closest('button')) return;
+  const sx = e.clientX, sy = e.clientY;
+  const strip = $('tabs');
+  const side = ['left', 'right'].includes(strip.closest('[data-dock]')?.dataset.dock);
+  let active = false, before = null, out = false;
+  const tabs = () => [...strip.querySelectorAll('.tab')];
+  const clear = () => { for (const n of strip.querySelectorAll('.drop-before, .dragging')) n.classList.remove('drop-before', 'dragging'); strip.classList.remove('drop-end', 'tearing'); };
+  const move = (ev) => {
+    if (!active) {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      active = true;
+    }
+    clear();
+    const me = strip.querySelector(`.tab[data-id="${tab.id}"]`);
+    me?.classList.add('dragging');
+    const r = strip.getBoundingClientRect();
+    out = !tab.private && state.tabs.length > 1 && (side ? ev.clientX < r.left - 50 || ev.clientX > r.right + 50 : ev.clientY < r.top - 40 || ev.clientY > r.bottom + 40);
+    strip.classList.toggle('tearing', out);
+    before = null;
+    if (out) return;
+    for (const n of tabs()) {
+      if (n === me) continue;
+      const b = n.getBoundingClientRect();
+      if (side ? ev.clientY < b.top + b.height / 2 : ev.clientX < b.left + b.width / 2) { before = Number(n.dataset.id); break; }
+    }
+    const target = before && strip.querySelector(`.tab[data-id="${before}"]`);
+    if (target) target.classList.add('drop-before'); else strip.classList.add('drop-end');
+  };
+  const up = () => {
+    removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true);
+    if (!active) return;
+    lastDrag = Date.now();
+    clear();
+    if (out) act('moveTab', tab.id); else act('moveTabTo', tab.id, before);
+  };
+  addEventListener('pointermove', move, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+}
+
+// Tab looks (Preferences > Tabs) are set on the body so the style sheet can follow them.
+function applyTabs(tabs) {
+  const t = Scale.tabs(tabs);
+  document.body.dataset.tabstyle = t.style;
+  document.body.dataset.tabclose = t.close;
+  document.documentElement.style.setProperty('--tabw', t.width + 'px');
 }
 
 function drawChrome(t) {
@@ -669,6 +821,7 @@ async function start() {
   document.body.classList.toggle('private-window', privateWindow);
   applyTheme(settings);
   applyScale(settings.scale);
+  applyTabs(settings.tabs);
   buildChrome();
   Toolbars.apply();
   document.body.classList.toggle('maximized', init.maximized);
@@ -702,7 +855,7 @@ async function start() {
   });
 
   browser.on('tabs', (s) => { state = s; render(); if (explorerMode === 'history' && !current()?.loading) renderExplorer(); });
-  browser.on('settings', (s) => { settings = s; applyTheme(settings); applyScale(settings.scale); requestAnimationFrame(reportArea); Toolbars.apply(); renderExplorer(); });
+  browser.on('settings', (s) => { settings = s; applyTheme(settings); applyScale(settings.scale); applyTabs(settings.tabs); requestAnimationFrame(reportArea); Toolbars.apply(); renderExplorer(); });
   browser.on('status', setStatus);
   browser.on('hover', (url) => { hoverURL = url; drawStatus(); });
   browser.on('found', (r) => { $('findcount').textContent = r.total ? `${r.current} of ${r.total}` : 'No matches'; });

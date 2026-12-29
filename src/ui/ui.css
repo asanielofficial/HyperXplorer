@@ -1,6 +1,6 @@
 /* Classic Look, THEMING.md sections 3 and 4. Colours come only from the theme variables. */
 * { box-sizing: border-box; }
-:root { --ts: 1; --is: 1; --ti: 1; --tb: 1; } /* text, icon and title bar sizes (Internet Options > Appearance) */
+:root { --ts: 1; --is: 1; --ti: 1; --tb: 1; } /* text, icon and title bar sizes (Preferences > Appearance) */
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body { background: var(--face); color: var(--text); font: calc(13px * var(--ts)) Tahoma, Geneva, system-ui, sans-serif; user-select: none; cursor: default; }
 input, button, select { font: inherit; color: var(--text); }
@@ -91,7 +91,7 @@ button:disabled { opacity: .5; }
 #addressicon { width: calc(16px * var(--is)); height: calc(16px * var(--is)); }
 #go { height: calc(24px * var(--ts)); padding: 0 12px; }
 
-.tab { display: flex; align-items: center; gap: 5px; width: 190px; min-width: 42px; flex-shrink: 1; height: calc(21px * var(--ti)); padding: 0 3px 0 7px; background: var(--light);
+.tab { display: flex; align-items: center; gap: 5px; width: var(--tabw, 190px); min-width: 42px; flex-shrink: 1; height: calc(21px * var(--ti)); padding: 0 3px 0 7px; background: var(--light);
   border: 1px solid var(--shadow); border-top-color: var(--edge); border-bottom: 0; overflow: hidden; }
 .tab.on { height: calc(24px * var(--ti)); background: var(--face); position: relative; }
 [data-style="bevel"] .tab { border-left-color: var(--edge); border-right-color: var(--dark); }
@@ -114,6 +114,13 @@ body[data-panel="right"] #explorer { order: 3; }
 #explorerlist li:hover, #explorerlist li:focus-within { background: var(--selection); color: var(--selection-text); }
 #explorerlist .link { flex: 1; min-width: 0; text-align: left; background: none; border: 0; color: inherit; padding: 2px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #explorerlist .remove { background: none; border: 0; color: inherit; }
+#explorertabs { display: flex; flex-wrap: wrap; gap: 2px; }
+#explorertabs .push { min-width: 0; height: calc(20px * var(--ts)); padding: 0 6px; }
+#explorertabs .push.on { box-shadow: inset 0 0 0 1px var(--selection); font-weight: bold; }
+#explorernotes { flex: 1; width: 100%; min-height: 80px; resize: none; padding: 4px; font: inherit; background: var(--window); color: var(--windowText, inherit); border: 1px solid var(--border); }
+#explorernotes[hidden], #explorerlist[hidden] { display: none; }
+#explorerlist .dl .link { display: flex; flex-direction: column; align-items: flex-start; }
+#explorerlist .dl small { opacity: .75; }
 #explorerlist .empty { padding: 6px; opacity: .7; }
 
 [data-bar="find"] .field { width: 220px; }
@@ -154,7 +161,7 @@ body[data-panel="right"] #explorer { order: 3; }
 .dialog .body { padding: 10px 12px; overflow: auto; }
 .dialog .buttons { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 12px; flex: none; }
 .dialog .tabs { display: flex; align-items: flex-end; height: 24px; margin-bottom: 10px; border-bottom: 1px solid var(--shadow); }
-.dialog .tabs .tab { width: auto; }
+.dialog .tabs .tab { width: auto; flex: none; }
 .setting { display: flex; align-items: center; gap: 10px; min-height: 22px; margin-bottom: 2px; }
 .setting > b, .setting > label.name { width: 80px; flex: none; }
 .setting .choices { display: flex; flex-wrap: wrap; gap: 2px 14px; }
@@ -302,3 +309,26 @@ input[type="checkbox"]:checked::after { content: ""; position: absolute; left: 3
 .tab.grouped { box-shadow: inset 0 3px var(--group); }
 .tab.split.left { border-right: 2px solid var(--selection, #36c); }
 .tab.split.right { border-left: 2px solid var(--selection, #36c); }
+
+/* tab looks: classic (IE6/7, flat) or rounded (IE8/9) */
+.tab { touch-action: none; user-select: none; }
+.tab.dragging { opacity: .55; }
+.tab.drop-before { box-shadow: inset 3px 0 var(--selection) !important; }
+#tabs.drop-end::after { content: ""; flex: none; width: 3px; align-self: stretch; background: var(--selection); }
+#tabs.tearing { outline: 1px dashed var(--selection); outline-offset: -1px; }
+.side #tabs .tab.drop-before { box-shadow: inset 0 3px var(--selection) !important; }
+body[data-tabstyle="rounded"] .tab { border-radius: 8px 8px 0 0; border-color: var(--shadow); margin-right: 2px; padding-left: 9px; }
+body[data-tabstyle="rounded"] .tab:not(.on) { background: color-mix(in srgb, var(--face) 70%, var(--shadow)); height: calc(20px * var(--ti)); }
+body[data-tabstyle="rounded"] .tab.on { box-shadow: inset 0 2px var(--selection); }
+body[data-tabstyle="rounded"] .tab:hover:not(.on) { background: var(--light); }
+body[data-tabstyle="rounded"] .tab.grouped { box-shadow: inset 0 3px var(--group); }
+body[data-tabstyle="rounded"] [data-dock="bottom"] .tab { border-radius: 0 0 8px 8px; }
+body[data-tabstyle="rounded"] .side .tab { border-radius: 8px; }
+body[data-tabclose="hover"] .tab:not(.on):not(:hover):not(:focus-within) > button:last-child { visibility: hidden; }
+
+/* suite bar */
+#suitebar { display: flex; align-items: center; gap: 2px; }
+#suitebar .tool { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+#suitebar .tool img { width: calc(18px * var(--is)); height: calc(18px * var(--is)); }
+.small-icons #suitebar .tool span { display: none; }
+.bar[data-bar="suite"] { flex: 0 0 auto; padding: 1px 2px; }

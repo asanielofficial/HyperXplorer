@@ -101,7 +101,7 @@ test('layout: damaged settings become a usable layout', () => {
   const l = Layout.normalize({ docks: { top: [['buttons', 'buttons', 'nope']], left: [['address', 'links']] }, hidden: ['menu', 'links'], buttons: ['back', 'back', '|', '|', 'x'] });
   assert.deepStrictEqual(l.docks.left, [['links']]);
   assert.deepStrictEqual(l.docks.top, [['buttons'], ['menu'], ['address'], ['extensions'], ['tabs']]);
-  assert.deepStrictEqual(l.docks.bottom, [['find'], ['status']]);
+  assert.deepStrictEqual(l.docks.bottom, [['find'], ['suite'], ['status']]);
   assert.deepStrictEqual(l.hidden, ['links']);
   assert.deepStrictEqual(l.buttons, ['back', '|', '|']);
 });
@@ -296,4 +296,41 @@ test('interface scale is clamped, stepped and turned into CSS variables', () => 
   assert.equal(S.step(200, 1), 200); assert.equal(S.step(75, -1), 75); assert.equal(S.step(130, 1), 150);
   assert.deepEqual(S.vars({ text: 120, icons: 150, title: 200 }), { ts: 1.2, is: 1.5, ti: 1.5, tb: 2 });
   for (const [, preset] of S.PRESETS) assert.deepEqual(S.normalize(preset), preset);
+});
+
+test('vCard round trip keeps names, emails, groups and awkward characters', () => {
+  const V = require('../src/shared/vcard');
+  const [c] = V.parse(V.serializeAll([{ uid: 'u1', name: 'Ada, Lovelace', first: 'Ada', last: 'Lovelace', emails: [{ type: 'work', value: 'ada@x.org' }], phones: [{ type: 'cell', value: '+1 555' }], notes: 'a\nb; c', birthday: '1815-12-10', categories: ['Friends', 'Work'] }]));
+  assert.equal(c.name, 'Ada, Lovelace'); assert.equal(c.emails[0].value, 'ada@x.org'); assert.equal(c.notes, 'a\nb; c'); assert.deepEqual(c.categories, ['Friends', 'Work']); assert.equal(c.birthday, '1815-12-10');
+});
+
+test('contacts CSV import understands Google and Outlook columns', () => {
+  const V = require('../src/shared/vcard');
+  const g = V.fromCSV('Given Name,Family Name,E-mail 1 - Value,Phone 1 - Value\nCy,Dee,cy@a.com ::: cy2@a.com,12\n');
+  assert.equal(g[0].name, 'Cy Dee'); assert.equal(g[0].emails.length, 2);
+  const o = V.fromCSV('First Name,Last Name,E-mail Address,Mobile Phone,Notes\nBob,Ray,bob@a.com,555,"hi, ""x"""\n');
+  assert.equal(o[0].notes, 'hi, "x"'); assert.equal(o[0].phones[0].type, 'cell');
+});
+
+test('calendar: weekly repeats honour BYDAY, UNTIL and skipped dates; .ics round trip', () => {
+  const C = require('../src/main/suite/calendar');
+  const ev = C.cleanEvent({ id: '1', start: new Date(2026, 11, 28, 15).toISOString(), end: new Date(2026, 11, 28, 16).toISOString(), title: 'S', rrule: 'FREQ=WEEKLY;BYDAY=MO,WE', until: '2027-01-20', exdates: [new Date(2027, 0, 4, 15).toISOString()], reminders: [10] });
+  const occ = C.expand(ev, new Date(2026, 11, 1).getTime(), new Date(2027, 1, 1).getTime());
+  const days = occ.map((o) => new Date(o.start).getDay());
+  assert.ok(days.every((d) => d === 1 || d === 3)); assert.equal(occ.length, 7); // Dec 28, 30, Jan 6, 11, 13, 18, 20 (Jan 4 skipped, until Jan 20 included)
+  assert.ok(occ.every((o) => new Date(o.start).getHours() === 15));
+  const back = C.parseICS(C.toICS([ev]))[0];
+  assert.equal(back.rrule, 'FREQ=WEEKLY;BYDAY=MO,WE'); assert.equal(back.until, '2027-01-20'); assert.deepEqual(back.reminders, [10]); assert.equal(back.exdates.length, 1);
+});
+
+test('calendar: all-day events and reminders', () => {
+  const C = require('../src/main/suite/calendar');
+  const e = C.cleanEvent({ id: 'a', start: '2026-12-25', end: '2026-12-26', allDay: true, title: 'Xmas', rrule: 'FREQ=YEARLY' });
+  assert.equal(C.expand(e, new Date(2027, 11, 20).getTime(), new Date(2027, 11, 30).getTime()).length, 1);
+  const cal = new C.Calendars(require('node:path').join(require('node:os').tmpdir(), 'cal-' + Date.now() + '.json'), { notify: (o, m) => (cal.hits = (cal.hits || []).concat([[o.title, m]])) });
+  const start = new Date(Date.now() + 20 * 60000);
+  cal.saveEvent({ title: 'Soon', start: start.toISOString(), end: new Date(+start + 3600000).toISOString(), reminders: [10] });
+  cal.lastCheck = Date.now(); cal.tick(Date.now() + 11 * 60000);
+  assert.deepEqual(cal.hits, [['Soon', 10]]);
+  cal.tick(Date.now() + 12 * 60000); assert.equal(cal.hits.length, 1); // fires only once
 });
