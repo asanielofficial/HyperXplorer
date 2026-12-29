@@ -1,35 +1,86 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const data = require('../src/shared/themes.json');
 const Theme = require('../src/shared/theme');
 const { toURL } = require('../src/shared/address');
+const themeIds = Theme.themes().map((t) => t.id);
+const colourIds = Theme.colours().map((c) => c.id);
 
-test('every mode, theme and color resolves to valid colours', () => {
-  for (const theme of data.themes) for (const darkMode of [false, true]) for (const colour of ['default', ...data.colours.map((c) => c.id)]) {
-    const r = Theme.resolve(data, { theme: theme.id, darkMode, colour });
-    for (const [k, v] of Object.entries(r.vars)) assert.match(v, /^#[0-9a-f]{6,8}$/i, `${theme.id} ${colour} ${k}`);
+test('Classic Look has Bevel, Gel and Glass and the colors (Default plus six)', () => {
+  assert.deepStrictEqual(themeIds, ['bevel', 'gel', 'glass']);
+  assert.deepStrictEqual(colourIds, ['teal', 'green', 'purple', 'red', 'orange', 'graphite']);
+});
+
+test('every mode, theme and color resolves to valid colours and effects', () => {
+  for (const theme of themeIds) for (const darkMode of [false, true]) for (const colour of ['default', ...colourIds]) {
+    const r = Theme.resolve({ theme, darkMode, colour });
+    assert.strictEqual(r.id, theme);
+    assert.strictEqual(r.dark, darkMode);
+    for (const [k, v] of Object.entries(r.vars)) {
+      if (k.startsWith('fx-')) assert.match(v, /^\d*\.?\d+(px)?$/, `${theme} ${colour} ${k}`);
+      else assert.match(v, /^#[0-9a-f]{6}([0-9a-f]{2})?$/i, `${theme} ${colour} ${k}`);
+    }
   }
 });
 
-test('Color tint keeps title lightness and sets the selection', () => {
-  for (const theme of data.themes) for (const c of data.colours) {
-    const r = Theme.resolve(data, { theme: theme.id, darkMode: false, colour: c.id }).vars;
+test('Color sets the selection and keeps the title bars as light as before', () => {
+  for (const theme of themeIds) for (const c of Theme.colours()) {
+    const plain = Theme.resolve({ theme, darkMode: false, colour: 'default' }).vars;
+    const r = Theme.resolve({ theme, darkMode: false, colour: c.id }).vars;
     assert.strictEqual(r.selection, c.value);
-    assert.ok(Math.abs(Theme.luminance(r.title1) - Theme.luminance(theme.light.title1)) < 0.02);
+    for (const k of ['title1', 'title2']) {
+      const white = '#ffffff';
+      assert.ok(Math.abs(Theme.contrastRatio(Theme.parseColour(r[k]), Theme.parseColour(white)) - Theme.contrastRatio(Theme.parseColour(plain[k]), Theme.parseColour(white))) < 0.6, `${theme} ${c.id} ${k}`);
+    }
   }
 });
 
-test('unknown ids fall back to classic', () => {
-  const r = Theme.resolve(data, { theme: 'nope', darkMode: false, colour: 'nope' });
+test('effects: bevel is flat, gel and glass have gloss, dark palettes are quieter', () => {
+  const fx = (theme, darkMode) => Theme.resolve({ theme, darkMode, colour: 'default' }).vars;
+  assert.strictEqual(fx('bevel', false)['fx-gloss'], '0');
+  assert.strictEqual(fx('bevel', false)['fx-radius'], '0px');
+  assert.strictEqual(fx('gel', false)['fx-gloss'], '0.28');
+  assert.strictEqual(fx('glass', false)['fx-gloss'], '0.45');
+  assert.strictEqual(fx('glass', true)['fx-gloss'], '0.225');
+  assert.strictEqual(fx('glass', true)['fx-window-gradient'], '0.06'); // the window gradient is not halved
+});
+
+test('old theme ids and unknown ids fall back sensibly', () => {
+  assert.strictEqual(Theme.resolve({ theme: 'classic', darkMode: false, colour: 'default' }).id, 'bevel');
+  assert.strictEqual(Theme.resolve({ theme: 'luna', darkMode: true, colour: 'default' }).id, 'gel');
+  assert.strictEqual(Theme.resolve({ theme: 'aero', darkMode: false, colour: 'default' }).id, 'glass');
+  const r = Theme.resolve({ theme: 'nope', darkMode: false, colour: 'nope' });
+  assert.strictEqual(r.id, 'bevel');
   assert.strictEqual(r.vars.face, '#c0c0c0');
 });
 
-test('custom themes merge, and bad ones are rejected whole', () => {
-  const plum = { themes: [{ id: 'plum', base: 'luna', accent: '#703a6e', light: { face: '#eee0ee' } }] };
-  assert.strictEqual(Theme.merge(data, plum).themes.length, 4);
-  assert.throws(() => Theme.merge(data, { themes: [{ id: 'x', light: { fce: '#000000' } }] }), /Unknown colour name/);
-  assert.throws(() => Theme.merge(data, { themes: [{ id: 'x', light: { face: 'red;}' } }] }), /Bad colour/);
-  assert.strictEqual(data.themes.length, 3);
+test('a custom accent colour is accepted', () => {
+  const a = Theme.resolve({ theme: 'bevel', darkMode: false, colour: '#aa3366' });
+  assert.strictEqual(a.vars.selection, '#aa3366');
+  assert.notDeepEqual(a.vars, Theme.resolve({ theme: 'bevel', darkMode: false, colour: 'default' }).vars);
+});
+
+test('custom themes load, and bad ones are rejected whole', () => {
+  assert.throws(() => Theme.loadThemes({ themes: [{ id: 'ok-first', light: { face: '#eeeeee' } }, { id: 'x', light: { fce: '#000000' } }] }), /unknown colour/);
+  assert.ok(!Theme.themes().some((t) => t.id === 'ok-first'), 'nothing is added when a file is wrong');
+  assert.throws(() => Theme.loadThemes({ themes: [{ id: 'x', light: { face: 'red;}' } }] }), /expected/);
+  assert.throws(() => Theme.loadThemes({ themes: [{ id: 'x', effects: { gloss: 2 } }] }), /0 to 1/);
+  Theme.loadThemes({ themes: [{ id: 'plum', base: 'luna', accent: '#703a6e', light: { face: '#eee0ee' }, effects: { gloss: 0.5 } }], colours: [{ id: 'sky', value: '#3399cc' }] });
+  assert.deepStrictEqual(Theme.themes().map((t) => t.id), [...themeIds, 'plum']);
+  assert.ok(Theme.colours().some((c) => c.id === 'sky'));
+  const r = Theme.resolve({ theme: 'plum', darkMode: false, colour: 'default' });
+  assert.strictEqual(r.style, 'gel');
+  assert.strictEqual(r.vars.face, '#eee0ee');
+  assert.strictEqual(r.vars.selection, '#703a6e');
+  assert.strictEqual(r.vars['fx-gloss'], '0.5');
+});
+
+test('saved settings with old theme ids are upgraded', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { Store } = require('../src/main/store');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hx-store-'));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ theme: 'aero', darkMode: true }));
+  assert.strictEqual(new Store(dir).data.theme, 'glass');
+  assert.strictEqual(new Store(path.join(dir, 'empty')).data.theme, 'bevel');
 });
 
 test('address bar', () => {
@@ -132,12 +183,6 @@ test('shortcuts: names, validation, rebinding', () => {
   assert.deepEqual(K.bindings(moved).newTab, []);
   assert.deepEqual(K.diff(K.bindings({})), {});
   assert.deepEqual(K.normalize({ newTab: ['x', 'Ctrl+K'], bogus: ['Ctrl+Q'] }), { newTab: ['Ctrl+K'] });
-});
-
-test('a custom accent colour is accepted', () => {
-  const data = require('../src/shared/themes.json');
-  const a = Theme.resolve(data, { theme: 'classic', darkMode: false, colour: '#aa3366' });
-  assert.notDeepEqual(a.vars, Theme.resolve(data, { theme: 'classic', darkMode: false, colour: 'default' }).vars);
 });
 
 test('history is read from Chrome and Firefox databases and merged', async (t) => {

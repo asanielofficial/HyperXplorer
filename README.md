@@ -36,7 +36,7 @@ On macOS, allow the app under System Settings > Privacy & Security after the fir
 ## What is in it
 
 Menu bar, toolbar, address bar, tabs, Favorites and History bars, find in page, zoom, printing, saving,
-downloads, view source, developer tools, and Windows Classic, Luna and Aero in light, dark and seven colors.
+downloads, view source, developer tools, and Classic Look's Bevel, Gel and Glass themes in light and dark, in seven colors, with the Gel and Glass gloss and reflection effects.
 
 **Toolbars:** drag a bar by its grip to reorder it, share a row, or dock it at the top, bottom or sides (the
 Address Bar stays at the top or bottom). Right-click a bar, or use View > Toolbars, to move or hide bars, lock
@@ -116,8 +116,10 @@ nothing is installed. Extensions do not run in private tabs.
 **Themes:** Tools > Preferences. To add your own, put a `themes.json` (same shape as Classic Look's
 `examples/plum.json`) in the folder opened by Tools > Open Settings Folder, then restart.
 
-The theming follows `THEMING.md`. `src/shared/themes.json` is a copy of the repository's file, so copy it
-again when you change colors there. The Color tint is a JavaScript port in `src/shared/theme.js`.
+The themes are [Classic Look](https://github.com/asanielofficial/Classic-Look)'s web library, copied unchanged into
+`src/shared/classic-look/` (see the README there for the version and how to update). `src/shared/theme.js` is the only
+code that uses it: it turns a choice of Mode, Theme and Color into CSS custom properties for the UI and the built-in
+pages. `npm run bundle` builds the copy the UI window loads (`src/shared/theme.bundle.js`).
 
 ## Limits
 
